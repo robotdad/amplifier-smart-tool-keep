@@ -1,0 +1,5 @@
+{
+  "manifest": "src/keep/SMART_TOOL.md",
+  "cli_argv": ["keep"],
+  "deterministic_smoke": ["manifest"]
+}
