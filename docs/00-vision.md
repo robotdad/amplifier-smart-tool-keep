@@ -46,7 +46,7 @@ What Keep deliberately leaves out of scope:
 
 Contracts are reviewed and approved individually before dependent implementation begins:
 
-- `contracts/invocation.v1.md` (Draft): library/CLI surface, deterministic vs. model-backed split, self-description as an Agent Skill, `amplifier-agent` and lower-tier/modest-effort defaults, vision boundary, library-location resolution, and failure semantics.
+- `contracts/invocation.v1.md` (Approved): library/CLI surface, deterministic vs. model-backed split, self-description as an Agent Skill, `amplifier-agent` and lower-tier/modest-effort defaults, vision boundary, library-location resolution, and failure semantics.
 - `contracts/library-and-format.v1.md` (Draft): fresh portable library layout, first-class network/NAS storage backends and storage auth, per-machine local index caching, Obsidian-compatible YAML frontmatter, local image saving with relative Markdown links, provenance sidecars, and deduplication.
 - `contracts/acquisition-and-transports.v1.md` (Draft): tiered acquisition (direct HTTP/feeds/`yt-dlp`, dual authenticated browser transports, caller-supplied capture), personal-scale member etiquette and pacing, deterministic watch/watermarks, and smart member-site discovery.
 - `contracts/media-and-keyframes.v1.md` (Draft): YouTube/media metadata, captions, title card and all-chapter keyframe defaults, configurable JPEG/PNG frame output, deterministic on-demand frame capture (timestamps, ranges, transcript matches), vision-grounded smart moment discovery, and optional YouTube Data API search / cookie feeds.
