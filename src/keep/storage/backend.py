@@ -174,10 +174,26 @@ class SmbStorageBackend:
         path = self._path(rel_path)
         smbclient.makedirs(ntpath.dirname(path), exist_ok=True)
         temporary = f"{path}.tmp.{uuid4().hex}"
+        backup = f"{path}.bak.{uuid4().hex}"
         try:
             with smbclient.open_file(temporary, mode="xb") as stream:
                 stream.write(data)
-            smbclient.replace(temporary, path)
+            try:
+                smbclient.replace(temporary, path)
+            except OSError:
+                # Samba rejects SMB2 ReplaceIfExists overwrites with STATUS_ACCESS_DENIED;
+                # fall back to a backup-rename swap so the destination is never truncated.
+                if not smbclient.path.exists(path):
+                    raise
+                smbclient.rename(path, backup)
+                try:
+                    smbclient.rename(temporary, path)
+                except Exception:
+                    if smbclient.path.exists(backup) and not smbclient.path.exists(path):
+                        smbclient.rename(backup, path)
+                    raise
+                if smbclient.path.exists(backup):
+                    smbclient.remove(backup)
         finally:
             if smbclient.path.exists(temporary):
                 smbclient.remove(temporary)

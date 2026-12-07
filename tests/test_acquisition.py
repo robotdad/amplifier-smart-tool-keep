@@ -400,3 +400,28 @@ async def test_mhtml_image_order_and_cid_aliases(reference: str) -> None:
     assert result.assets_saved == 1
     assert result.assets_failed == 0
     assert "](assets/" in lib.get_item(result.item_id).content
+
+
+async def test_html_figure_images_are_preserved_and_localized(web_server: HttpFixture) -> None:
+    lib.init_library()
+    web_server.routes["/images/diagram.png"] = (200, "image/png", png_bytes())
+    web_server.routes["/images/tracker.png"] = (200, "image/png", png_bytes(1, 1))
+    web_server.routes["/articles/lighting"] = (
+        200,
+        "text/html",
+        (
+            b"<html><head><title>Figure Lighting</title></head><body><article>"
+            b"<h1>Figure Lighting</h1>"
+            b"<p>A soft key light paired with a bounce card keeps shadows gentle and readable.</p>"
+            b'<figure><img src="/images/diagram.png" alt="Lighting diagram">'
+            b"<figcaption>Key light at 45 degrees.</figcaption></figure>"
+            b'<img src="/images/tracker.png" width="1" height="1" alt="">'
+            b"</article></body></html>"
+        ),
+    )
+    result = await lib.save_source(web_server.url + "/articles/lighting")
+    saved = lib.get_item(result.item_id)
+    assert result.assets_saved == 1
+    assert result.assets_failed == 0
+    assert "![Lighting diagram](assets/" in saved.content
+    assert "tracker.png" not in saved.content

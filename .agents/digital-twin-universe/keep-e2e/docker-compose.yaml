@@ -1,0 +1,44 @@
+name: keep-e2e
+
+x-dtu:
+  description: Isolated Keep end-to-end environment with an authenticated Samba SMB NAS, fixture publication site, and clean Python/uv/ffmpeg client twin.
+
+services:
+  nas:
+    build: ./nas
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/445'"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  fixturesite:
+    image: python:3.13-slim
+    working_dir: /srv/site
+    volumes:
+      - ./fixturesite:/srv/site:ro
+    command: ["python3", "/srv/site/server.py"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  twin:
+    build: ./twin
+    depends_on:
+      nas:
+        condition: service_healthy
+      fixturesite:
+        condition: service_healthy
+    environment:
+      KEEP_STORAGE_USERNAME: keepuser
+      KEEP_STORAGE_PASSWORD: keeppass
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+    command: ["sleep", "infinity"]
+    healthcheck:
+      test: ["CMD", "python3", "--version"]
+      interval: 2s
+      timeout: 3s
+      retries: 10

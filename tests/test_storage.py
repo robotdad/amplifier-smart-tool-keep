@@ -281,3 +281,41 @@ def test_smb_mocked_atomic_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyP
     result = LibraryStore(backend).init_library()
     assert result.backend == "smb"
     assert json.loads(backend.read_bytes(".keep-library.json"))["library_id"] == result.library_id
+
+
+def test_smb_atomic_write_falls_back_to_backup_swap_on_samba_replace_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import smbclient
+
+    monkeypatch.setenv("KEEP_STORAGE_USERNAME", "fixture")
+    monkeypatch.setenv("KEEP_STORAGE_PASSWORD", "fixture-secret")
+    monkeypatch.setattr(smbclient, "register_session", Mock())
+
+    def path(raw: str) -> Path:
+        return tmp_path / "remote" / Path(*raw.strip("\\").split("\\"))
+
+    @contextmanager
+    def open_file(raw: str, mode: str):
+        with path(raw).open(mode) as stream:
+            yield stream
+
+    def fail_overwrite(old: str, new: str) -> None:
+        if path(new).exists():
+            raise OSError("STATUS_ACCESS_DENIED")
+        path(old).replace(path(new))
+
+    monkeypatch.setattr(smbclient, "open_file", open_file)
+    monkeypatch.setattr(smbclient, "makedirs", lambda raw, exist_ok: path(raw).mkdir(parents=True, exist_ok=exist_ok))
+    monkeypatch.setattr(smbclient, "replace", fail_overwrite)
+    monkeypatch.setattr(smbclient, "rename", lambda old, new: path(old).rename(path(new)))
+    monkeypatch.setattr(smbclient, "listdir", lambda raw: [entry.name for entry in path(raw).iterdir()])
+    monkeypatch.setattr(smbclient, "remove", lambda raw: path(raw).unlink())
+    monkeypatch.setattr(
+        smbclient, "path", SimpleNamespace(exists=lambda raw: path(raw).exists(), isdir=lambda raw: path(raw).is_dir())
+    )
+    backend = SmbStorageBackend("smb://host/Share/keep")
+    backend.write_bytes_atomic("items/note/note.md", b"version-1")
+    backend.write_bytes_atomic("items/note/note.md", b"version-2")
+    assert backend.read_bytes("items/note/note.md") == b"version-2"
+    assert backend.list_dir("items/note") == ["note.md"]

@@ -134,17 +134,24 @@ def extract_html(html: str, source: str, title: str | None = None, author: str |
         value = element.get(attribute) or element.get("data-src")
         if value:
             element[attribute] = urljoin(base, str(value))
-    # Preserve caller-capture file and CID references across an extractor that
-    # otherwise discards image URLs with non-HTTP schemes.
-    image_urls: dict[str, str] = {}
+    # Preserve content images (including those inside <figure> blocks or with non-HTTP
+    # schemes like cid:/file:) across extraction via plain tokens restored afterward.
+    image_tokens: dict[str, str] = {}
     for index, image in enumerate(soup.find_all("img", src=True)):
-        if image.parent is not None and image.parent.name in ("article", "body", "main", "[document]"):
-            image.wrap(soup.new_tag("p"))
-        original = str(image["src"])
-        if urlsplit(original).scheme not in ("http", "https"):
-            placeholder = f"https://keep.invalid/capture-image-{index}.png"
-            image_urls[placeholder] = original
-            image["src"] = placeholder
+        original = str(image["src"]).strip()
+        if not original:
+            continue
+        width_attr = str(image.get("width", "")).strip()
+        height_attr = str(image.get("height", "")).strip()
+        if width_attr == "1" and height_attr == "1":
+            image.decompose()
+            continue
+        alt = " ".join(str(image.get("alt", "")).split()).replace("]", "\\]")
+        token = f"KEEPIMAGEBLOCK{index}END"
+        image_tokens[token] = f"![{alt}]({original})"
+        replacement = soup.new_tag("p")
+        replacement.string = token
+        image.replace_with(replacement)
     # Extraction libraries often flatten preformatted text. Substitute plain tokens
     # before extraction and restore exact fenced code after boilerplate removal.
     code_blocks: dict[str, str] = {}
@@ -175,8 +182,8 @@ def extract_html(html: str, source: str, title: str | None = None, author: str |
         )
     for token, block in code_blocks.items():
         body = body.replace(token, block)
-    for placeholder, original in image_urls.items():
-        body = body.replace(placeholder, original)
+    for token, markdown_image in image_tokens.items():
+        body = body.replace(token, markdown_image)
     return AcquiredContent(body, chosen_title, source, "html", author=chosen_author, published=date)
 
 
