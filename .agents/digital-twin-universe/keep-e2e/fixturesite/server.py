@@ -80,7 +80,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self._send(200, "text/markdown; charset=utf-8", md.encode("utf-8"))
             return
         if path == "/guide/intro":
-            html = "<html><head><title>Portable Knowledge Workflow</title></head><body><p>HTML fallback.</p></body></html>"
+            html = (
+                "<html><head><title>Portable Knowledge Workflow</title></head><body><p>HTML fallback.</p></body></html>"
+            )
             self._send(200, "text/html; charset=utf-8", html.encode("utf-8"))
             return
         if path == "/articles/studio-lighting":
