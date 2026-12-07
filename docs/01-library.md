@@ -5,7 +5,7 @@ All other surfaces, including the CLI, are thin wrappers over the library and ad
 
 A failure the library can name raises `KeepError` from `keep.schemas`, with a stable `code` to branch on, a `message`, and a `remedy`.
 
-## Phase 1 deterministic capabilities
+## Deterministic capabilities
 
 All functions below are in `keep.lib`. `library` accepts a local path, `file://` URI,
 or authenticated `smb://host/share/subpath`. Omission resolves KEEP_LIBRARY,
@@ -37,7 +37,9 @@ Individual checks distinguish configuration, reachability and unverified pairing
 ### save
 
 `await save_source(target=None, library=None, refresh=False, from_file=None,
-source=None, title=None, author=None, capture=None, format=None, enrich=False) -> SaveResult`
+source=None, title=None, author=None, capture=None, format=None, enrich=False,
+image_format="jpg", chapter_offset=0.0, include_chapters=True, keep_video=False,
+keep_audio=False, cookies_file=None, languages=None) -> SaveResult`
 saves a direct web URL or HTML/MHTML/PDF/Markdown/text capture. `capture` accepts raw
 bytes or text; `format` selects its format (default Markdown). Paths use `target`
 or `from_file`. `source` pairs a capture with a canonical URL; title/author override
@@ -47,8 +49,57 @@ PDFs need extractable text; scanned PDFs require caller-supplied OCR.
 Duplicate URLs return `already_saved` without fetching or overwriting. Refresh returns
 `unchanged`, or archives prior Markdown/provenance before `refreshed`, carrying forward
 summary, tags, related links and saved media/moments. `enrich=True` completes the save
-with `enriched=False` and an explicit skip reason in Phase 1. Native YouTube, browser
-acquisition and model-backed enrichment are later phases, not silently substituted.
+with `enriched=False` and an explicit skip reason. Browser acquisition and model-backed
+enrichment remain later phases, not silently substituted.
+
+Media URLs capture complete yt-dlp metadata, manual-first captions (languages
+defaults to ["en"]), raw source.vtt, title card and every chapter keyframe.
+image_format selects jpg (quality 90) or lossless png; chapter_offset nudges
+chapter timestamps within the duration and include_chapters=False skips images.
+Stream seeking never forces full-video storage; unavailable seeking can use
+storyboards with recorded provenance. Missing captions/assets produce warnings.
+keep_video/keep_audio opt into assets/media/ downloads. Either accepts an existing
+URL or item ID to add media without replacing enrichment, moments or history.
+cookies_file is an optional user-supplied Netscape cookies path.
+
+### frames
+
+`extract_frames(item_id, at=None, time_range=None, every_seconds=None, matching=None,
+image_format="jpg", force=False, cookies_file=None, library=None) -> FramesResult`
+accepts timestamps (a scalar, list, or comma-separated string), a start-end range
+(or pair) with a positive interval, and/or a caption phrase. Times accept HH:MM:SS,
+MM:SS or seconds; intervals also accept a trailing s. Range endpoints are inclusive.
+Frames include deep-links, transcript context and extraction provenance. No phrase
+matches returns an empty list. Existing moments of the requested format within
+1.0 seconds are reused unless force=True. Local media always wins over network
+resolution. New explicit frames require ffmpeg. Durable files are atomically
+replaced and the local index synced, with rollback on an update failure.
+
+### yt-search
+
+`youtube_search(query, max_results=10, order="relevance", duration=None,
+published_after=None, published_before=None, channel_id=None, region_code=None,
+hd_only=False, video_caption=None, resource_type="video", page_token=None,
+api_key=None, force_backend=None) -> YouTubeSearchResult` uses zero-quota yt-dlp
+for simple keyword searches. Rich filters use YouTube Data API v3 with api_key
+or YOUTUBE_API_KEY; channel_id accepts @handles. Orders are relevance, date,
+viewCount, rating, title and videoCount. Duration accepts any/short/medium/long;
+video_caption accepts any/closedCaption/none; resource_type accepts video/channel/
+playlist. Dates use API ISO timestamps. Missing keys or forced ytdlp report
+degraded_filters; API quota exhaustion reports ytdlp_fallback and quota_exhausted.
+force_backend="api" without a key raises KeepError.
+
+### watch
+
+`watch_add(name, url, kind=None, author=None, library=None) -> WatchRecord`
+auto-detects youtube_channel, structured feed, site_author or site; kind may
+explicitly choose one. `watch_list(library=None) -> list[WatchRecord]` and
+`watch_remove(watch_id, library=None) -> bool` read/remove individual watch files.
+`await watch_check(watch_id=None, limit=None, library=None) -> WatchCheckResult`
+checks feeds/channels sequentially without an API key, skipping seen and canonical
+library URLs. limit bounds attempted saves across the run, including failures;
+capped and remaining_candidates disclose truncation. Each confirmed save persists
+its watermark immediately. Failures and unstructured sites never advance state.
 
 ### search
 

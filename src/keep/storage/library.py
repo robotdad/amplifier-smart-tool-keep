@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 import re
 import unicodedata
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -32,6 +32,21 @@ def now_iso() -> str:
 
 def canonicalize_url(url: str) -> str:
     parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com"):
+        video_id = parse_qs(parsed.query).get("v", [None])[0]
+        if host == "youtu.be":
+            video_id = parsed.path.strip("/").split("/")[0]
+        elif parsed.path.startswith(("/shorts/", "/embed/", "/live/")):
+            video_id = parsed.path.split("/")[2]
+        if video_id:
+            identity = [
+                (key, value)
+                for key, value in parse_qsl(parsed.query)
+                if key not in ("v", "t", "start", "si", "feature", "fbclid", "gclid", "ref")
+                and not key.lower().startswith("utm_")
+            ]
+            return "https://www.youtube.com/watch?" + urlencode(sorted([*identity, ("v", video_id)]))
     tracking = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref"}
     if (parsed.hostname or "").lower() == "medium.com" or (parsed.hostname or "").lower().endswith(".medium.com"):
         tracking.add("source")
@@ -192,7 +207,7 @@ class LibraryStore:
         status = "saved"
         prior = None
         if existing:
-            old_front, old_meta, _ = self.read_item(existing)
+            old_front, old_meta, old_body = self.read_item(existing)
             if not refresh or metadata.content_hash == old_meta.content_hash:
                 return self._save_result(old_front, old_meta, "unchanged" if refresh else "already_saved")
             frontmatter = frontmatter.model_copy(update={"id": existing})
@@ -207,6 +222,8 @@ class LibraryStore:
                 metadata.enrichment_history = old_meta.enrichment_history
             if not overwrite_media:
                 frontmatter.media_file = old_front.media_file
+                if frontmatter.media_file:
+                    metadata.extra["media_file"] = frontmatter.media_file
                 replacing = set(assets or {})
                 metadata.assets.extend(
                     asset
@@ -218,6 +235,8 @@ class LibraryStore:
                     and asset.local_path not in replacing
                     and asset.local_path not in {entry.local_path for entry in metadata.assets}
                 )
+                if "## Saved Moments" in old_body and "## Saved Moments" not in body:
+                    body = body.rstrip() + "\n\n## Saved Moments" + old_body.split("## Saved Moments", 1)[1]
             timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
             prior = f"items/{existing}/history/{timestamp}.md"
             prior_meta = f"items/{existing}/history/{timestamp}.metadata.json"
@@ -248,9 +267,11 @@ class LibraryStore:
             metadata = metadata.model_copy(update={"id": frontmatter.id})
         self.backend.mkdir(f"items/{frontmatter.id}/assets")
         for relative, data in (assets or {}).items():
-            if not relative.startswith("assets/"):
+            if not relative.startswith("assets/") and relative != "source.vtt":
                 raise KeepError(
-                    "asset-path-invalid", "Assets must be inside assets/.", "Use an item-relative asset path."
+                    "asset-path-invalid",
+                    "Assets must be inside assets/ or source.vtt.",
+                    "Use an item-relative asset path.",
                 )
             self.backend.write_bytes_atomic(f"items/{frontmatter.id}/{relative}", data)
         self.write_item_update(frontmatter, metadata, body)

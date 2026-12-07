@@ -4,10 +4,11 @@ import asyncio
 from collections.abc import Callable
 from functools import wraps
 import io
+import json as json_module
 import os
 from pathlib import Path
 import sys
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel
 import typer
@@ -22,7 +23,7 @@ import yaml
 from keep import lib
 from keep.core.skill import DISTRIBUTION
 from keep.index.cache import SortOrder
-from keep.schemas import KeepError
+from keep.schemas import ImageFormat, KeepError
 
 
 class CapabilityCommand(TyperCommand):
@@ -218,6 +219,13 @@ def save_command(
     title: str | None = None,
     author: str | None = None,
     enrich: bool = False,
+    image_format: Annotated[ImageFormat, typer.Option("--format")] = "jpg",
+    chapter_offset: float = 0.0,
+    include_chapters: Annotated[bool, typer.Option("--chapters/--no-chapters")] = True,
+    keep_video: bool = False,
+    keep_audio: bool = False,
+    cookies_file: Path | None = None,
+    languages: Annotated[list[str] | None, typer.Option("--language")] = None,
     json: JsonOption = False,
 ) -> None:
     """Save a URL or caller-supplied capture. Deterministic."""
@@ -231,9 +239,18 @@ def save_command(
             title=title,
             author=author,
             enrich=enrich,
+            image_format=image_format,
+            chapter_offset=chapter_offset,
+            include_chapters=include_chapters,
+            keep_video=keep_video,
+            keep_audio=keep_audio,
+            cookies_file=cookies_file,
+            languages=languages,
         )
     )
     _emit(result, json)
+    for warning in result.warnings:
+        typer.echo(warning, err=True)
     if result.enrichment_skipped_reason:
         typer.echo(result.enrichment_skipped_reason, err=True)
     if result.assets_failed:
@@ -305,6 +322,105 @@ def get_command(
 def index_command(library: LibraryOption = None, rebuild: bool = False, json: JsonOption = False) -> None:
     """Sync or rebuild the per-machine index. Deterministic."""
     _emit(lib.sync_index(library=library, rebuild=rebuild), json)
+
+
+@app.command("frames")
+@_errors
+def frames_command(
+    item_id: str,
+    at: Annotated[list[str] | None, typer.Option("--at")] = None,
+    time_range: Annotated[str | None, typer.Option("--range")] = None,
+    every_seconds: Annotated[str | None, typer.Option("--every")] = None,
+    matching: str | None = None,
+    image_format: Annotated[ImageFormat, typer.Option("--format")] = "jpg",
+    force: bool = False,
+    cookies_file: Path | None = None,
+    library: LibraryOption = None,
+    json: JsonOption = False,
+) -> None:
+    """Extract timestamp, range or transcript-matched frames. Deterministic."""
+    _emit(
+        lib.extract_frames(
+            item_id=item_id,
+            at=at,
+            time_range=time_range,
+            every_seconds=every_seconds,
+            matching=matching,
+            image_format=image_format,
+            force=force,
+            cookies_file=cookies_file,
+            library=library,
+        ),
+        json,
+    )
+
+
+@app.command("yt-search")
+@_errors
+def yt_search_command(
+    query: str,
+    max_results: int = 10,
+    order: str = "relevance",
+    duration: str | None = None,
+    published_after: str | None = None,
+    published_before: str | None = None,
+    channel_id: str | None = None,
+    region_code: str | None = None,
+    hd_only: bool = False,
+    video_caption: str | None = None,
+    resource_type: str = "video",
+    page_token: str | None = None,
+    force_backend: str | None = None,
+    json: JsonOption = False,
+) -> None:
+    """Search YouTube, reporting backend and degraded filters. Deterministic."""
+    _emit(
+        lib.youtube_search(
+            query=query,
+            max_results=max_results,
+            order=order,
+            duration=duration,
+            published_after=published_after,
+            published_before=published_before,
+            channel_id=channel_id,
+            region_code=region_code,
+            hd_only=hd_only,
+            video_caption=video_caption,
+            resource_type=resource_type,
+            page_token=page_token,
+            force_backend=force_backend,
+        ),
+        json,
+    )
+
+
+@app.command("watch")
+@_errors
+def watch_command(
+    action: Annotated[str, typer.Argument(help="add, list, check or remove.")] = "list",
+    name_or_id: Annotated[str | None, typer.Argument(help="Name for add, watch ID for check/remove.")] = None,
+    url: Annotated[str | None, typer.Argument()] = None,
+    kind: Literal["feed", "youtube_channel", "site_author", "site"] | None = None,
+    author: str | None = None,
+    limit: int | None = None,
+    library: LibraryOption = None,
+    json: JsonOption = False,
+) -> None:
+    """Manage structured-source watches and watermarks. Deterministic."""
+    if action == "add" and name_or_id and url:
+        _emit(lib.watch_add(name=name_or_id, url=url, kind=kind, author=author, library=library), json)
+    elif action == "list":
+        watches = [watch.model_dump(mode="json") for watch in lib.watch_list(library=library)]
+        typer.echo(json_module.dumps(watches, indent=2) if json else yaml.safe_dump(watches, sort_keys=False).rstrip())
+    elif action == "check":
+        _emit(asyncio.run(lib.watch_check(watch_id=name_or_id, limit=limit, library=library)), json)
+    elif action == "remove" and name_or_id:
+        removed = lib.watch_remove(watch_id=name_or_id, library=library)
+        typer.echo(json_module.dumps({"removed": removed}) if json else f"removed: {str(removed).lower()}")
+    else:
+        raise KeepError(
+            "watch-action-invalid", "Invalid watch invocation.", "Use add NAME URL, list, check [ID], or remove ID."
+        )
 
 
 def main() -> int:

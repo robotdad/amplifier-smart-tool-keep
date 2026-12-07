@@ -38,7 +38,7 @@ def parse_feed(data: bytes | str) -> list[FeedEntry]:
                 )
         return entries
     parsed = feedparser.parse(data)
-    if parsed.bozo and not parsed.entries:
+    if not parsed.version or (parsed.bozo and not parsed.entries):
         raise KeepError("feed-invalid", "The source is not a readable feed.", "Supply a valid RSS, Atom or JSON Feed.")
     return [
         FeedEntry(
@@ -64,4 +64,16 @@ async def fetch_feed(url: str) -> list[FeedEntry]:
             "feed-fetch-failed",
             "The feed could not be fetched.",
             "Check network access and the private member feed URL or its authentication.",
+        ) from None
+
+
+def read_feed(url: str) -> list[FeedEntry]:
+    """Read structured sources for synchronous channel and watch discovery."""
+    try:
+        response = httpx.get(url, follow_redirects=True, timeout=30)
+        response.raise_for_status()
+        return parse_feed(response.content)
+    except httpx.HTTPError:
+        raise KeepError(
+            "feed-fetch-failed", "The feed could not be fetched.", "Check feed URL, network and access."
         ) from None

@@ -14,6 +14,7 @@ from keep import lib
 from keep.acquisition.capture import ingest_capture
 from keep.acquisition.feeds import fetch_feed, parse_feed
 from keep.acquisition.web import detect_access_wall
+from keep.media import youtube
 from keep.schemas import KeepError
 
 pytestmark = pytest.mark.usefixtures("hermetic")
@@ -290,10 +291,17 @@ async def test_private_feed_url_is_supported(web_server: HttpFixture) -> None:
     assert "/private?token=fixture" in web_server.requests
 
 
-async def test_future_media_hook_is_explicit() -> None:
+async def test_native_media_hook_routes_to_media_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    def acquire(url: str, **kwargs: object) -> youtube.MediaContent:
+        return youtube.MediaContent(
+            "## Transcript\n\nFixture transcript.", "Fixture video", url, "yt-dlp", source_type="video"
+        )
+
+    monkeypatch.setattr(youtube, "acquire_media", acquire)
     lib.init_library()
-    with pytest.raises(KeepError, match="Phase 2"):
-        await lib.save_source("https://youtube.com/watch?v=fixture")
+    saved = await lib.save_source("https://youtube.com/watch?v=fixture")
+    assert saved.transport == "yt-dlp"
+    assert saved.source_type == "video"
 
 
 async def test_raw_captures_without_url_have_distinct_content_identity() -> None:

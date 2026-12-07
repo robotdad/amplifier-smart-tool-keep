@@ -48,10 +48,51 @@ Prints every check; missing required library health exits 1, missing optional to
 ```text
 keep save [TARGET] [--from-file <path>] [--source <url>] [--title <text>]
           [--author <text>] [--refresh] [--enrich] [--library <location>] [--json]
+          [--format jpg|png] [--chapter-offset <seconds>] [--no-chapters]
+          [--keep-video] [--keep-audio] [--cookies-file <path>] [--language <code>]
 ```
 
 Awaits `lib.save_source()`. An enrichment skip is a documented successful save
 (exit 0) with an explicit structured reason and stderr diagnostic.
+TARGET may be an existing item ID when adding a requested local media copy.
+Warnings, including missing captions, are also printed to stderr.
+
+## keep frames
+
+```text
+keep frames ITEM_ID [--at HH:MM:SS] [--range START-END --every 5s]
+            [--matching "phrase"] [--format jpg|png] [--force]
+            [--cookies-file PATH] [--library LOCATION] [--json]
+```
+
+Calls `lib.extract_frames()`. --at is repeatable; supply at least one selector.
+JPEG is the default. No model provider is required.
+
+## keep yt-search
+
+```text
+keep yt-search QUERY [--max-results N] [--order ORDER] [--duration DURATION]
+               [--published-after TIMESTAMP] [--published-before TIMESTAMP]
+               [--channel-id ID_OR_@HANDLE] [--region-code CODE] [--hd-only]
+               [--video-caption CAPTION] [--resource-type video|channel|playlist]
+               [--page-token TOKEN] [--force-backend api|ytdlp] [--json]
+```
+
+Calls `lib.youtube_search()`. Defaults: 10 results, relevance order and video type.
+Uses YOUTUBE_API_KEY only for API searches. Backend/degradation are in the result.
+
+## keep watch
+
+```text
+keep watch add NAME URL [--kind KIND] [--author TEXT] [--library LOCATION] [--json]
+keep watch list [--library LOCATION] [--json]
+keep watch check [WATCH_ID] [--limit N] [--library LOCATION] [--json]
+keep watch remove WATCH_ID [--library LOCATION] [--json]
+```
+
+Calls the matching `lib.watch_add/list/check/remove` function. List prints an array;
+remove prints a removed boolean; check prints WatchCheckResult, including failures
+and any cap. Per-source failures are structured in the result, not a failed command.
 
 ## keep search
 
@@ -81,7 +122,7 @@ Defaults: offset 0, limit 8000 characters.
 `keep index [--rebuild] [--library <location>] [--json]` calls `lib.sync_index()`.
 Rebuilds only the local cache, not the shared capture files.
 
-These Phase 1 commands print readable text by default and structured result models
+These commands print readable text by default and structured result models
 with `--json`. Each supports `-V` and `--version` in addition to the help split.
 
 ## keep list-intelligence-models

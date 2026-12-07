@@ -27,6 +27,16 @@ CAPABILITIES = (
         "capabilities/doctor/skills/skill_doctor.md",
     ),
     Capability("save", "Save a URL or caller-supplied capture.", False, "capabilities/save/skills/skill_save.md"),
+    Capability(
+        "frames", "Capture explicit video moments without a model.", False, "capabilities/frames/skills/skill_frames.md"
+    ),
+    Capability(
+        "yt-search",
+        "Search YouTube with transparent backend selection.",
+        False,
+        "capabilities/yt_search/skills/skill_yt_search.md",
+    ),
+    Capability("watch", "Track feeds and channels incrementally.", False, "capabilities/watch/skills/skill_watch.md"),
     Capability("search", "Search saved content and metadata.", False, "capabilities/search/skills/skill_search.md"),
     Capability("list", "List saved items.", False, "capabilities/items/skills/skill_list.md"),
     Capability("get", "Read a bounded item slice.", False, "capabilities/items/skills/skill_get.md"),

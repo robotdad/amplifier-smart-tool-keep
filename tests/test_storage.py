@@ -137,7 +137,10 @@ def test_backend_refuses_symlink_escape(hermetic: Path, tmp_path: Path) -> None:
             "HTTPS://Example.TEST/post/?utm_source=x&fbclid=x&gclid=x&mc_cid=x&mc_eid=x&ref=foo",
             "https://example.test/post",
         ),
-        ("https://youtube.com/watch?v=id&list=playlist&utm_medium=x", "https://youtube.com/watch?list=playlist&v=id"),
+        (
+            "https://youtube.com/watch?v=id&list=playlist&utm_medium=x",
+            "https://www.youtube.com/watch?list=playlist&v=id",
+        ),
         ("https://medium.com/post?source=home", "https://medium.com/post"),
         ("https://example.test/", "https://example.test/"),
     ],

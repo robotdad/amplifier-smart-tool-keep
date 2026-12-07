@@ -7,20 +7,16 @@ from urllib.parse import urlsplit
 from keep.acquisition.capture import ingest_capture
 from keep.acquisition.web import AcquiredContent, fetch_web
 from keep.index.cache import IndexCache
-from keep.schemas import ItemFrontmatter, ItemMetadata, KeepError, SaveResult
+from keep.media import youtube
+from keep.schemas import ImageFormat, ItemFrontmatter, ItemMetadata, KeepError, SaveResult
 from keep.storage.backend import open_backend
 from keep.storage.library import LibraryStore, canonicalize_url, now_iso, slugify_item_id
 
 
 async def acquire_url(url: str) -> AcquiredContent:
-    """Single dispatch point for future media and authenticated transports."""
-    host = (urlsplit(url).hostname or "").lower()
-    if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"):
-        raise KeepError(
-            "media-not-available",
-            "YouTube acquisition is not implemented in Phase 1.",
-            "Supply a transcript capture; native media acquisition follows in Phase 2.",
-        )
+    """Single dispatch point for direct acquisition."""
+    if youtube.is_media_url(url):
+        return youtube.acquire_media(url)
     return await fetch_web(url)
 
 
@@ -35,6 +31,13 @@ async def save_source(
     capture: bytes | str | None = None,
     format: str | None = None,
     enrich: bool = False,
+    image_format: ImageFormat = "jpg",
+    chapter_offset: float = 0.0,
+    include_chapters: bool = True,
+    keep_video: bool = False,
+    keep_audio: bool = False,
+    cookies_file: str | Path | None = None,
+    languages: list[str] | None = None,
 ) -> SaveResult:
     store = LibraryStore(open_backend(library))
     marker = store.require_sentinel()
@@ -44,6 +47,9 @@ async def save_source(
         )
     index = IndexCache(marker.library_id)
     index.sync(store)
+    target_id = str(target) if target is not None and str(target) in store.list_item_ids() else None
+    if target_id:
+        target = store.read_item(target_id)[0].source
     remote_target = (
         str(target) if target is not None and str(target).lower().startswith(("http://", "https://")) else None
     )
@@ -58,8 +64,29 @@ async def save_source(
     )
     canonical = canonicalize_url(source_url)
     existing = index.find_by_canonical_url(canonical)
-    if existing and not refresh:
-        front, metadata, _ = store.read_item(existing)
+    if existing and (not refresh or keep_video or keep_audio):
+        front, metadata, body = store.read_item(existing)
+        if keep_video or keep_audio:
+            if front.source_type not in ("video", "podcast"):
+                raise KeepError("media-item-required", "This item is not media.", "Select a saved video or podcast.")
+            requested_video = keep_video and not any(
+                asset.role == "video" and asset.status == "saved" for asset in metadata.assets
+            )
+            requested_audio = keep_audio and not any(
+                asset.role == "audio" and asset.status == "saved" for asset in metadata.assets
+            )
+            assets, records, media_file = youtube.media_assets(
+                front.source, requested_video, requested_audio, cookies_file
+            )
+            for path, data in assets.items():
+                store.backend.write_bytes_atomic(f"items/{front.id}/{path}", data)
+            if records:
+                front.media_file = media_file if requested_video or not front.media_file else front.media_file
+                metadata.assets.extend(records)
+                metadata.extra["media_file"] = front.media_file
+                metadata.updated_at = now_iso()
+                store.write_item_update(front, metadata, body)
+                index.sync(store)
         result = SaveResult(
             item_id=front.id,
             status="already_saved",
@@ -87,7 +114,19 @@ async def save_source(
                 source_url = content.source
                 canonical = canonicalize_url(source_url)
         elif target is not None:
-            content = await acquire_url(str(target))
+            if youtube.is_media_url(str(target)):
+                content = youtube.acquire_media(
+                    str(target),
+                    image_format=image_format,
+                    chapter_offset=chapter_offset,
+                    include_chapters=include_chapters,
+                    keep_video=keep_video,
+                    keep_audio=keep_audio,
+                    cookies_file=cookies_file,
+                    languages=languages,
+                )
+            else:
+                content = await acquire_url(str(target))
         else:
             raise KeepError(
                 "save-input-required", "No source was supplied.", "Pass a URL, file path or caller-supplied capture."
@@ -107,6 +146,7 @@ async def save_source(
             published=content.published,
             collected=collected,
             content_hash=digest,
+            **(content.video_fields if isinstance(content, youtube.MediaContent) else {}),
         )
         metadata = ItemMetadata(
             id=item_id,
@@ -117,8 +157,15 @@ async def save_source(
             collected_at=collected,
             updated_at=collected,
             assets=content.asset_records,
+            chapters=content.chapters if isinstance(content, youtube.MediaContent) else [],
+            extra=content.media_metadata if isinstance(content, youtube.MediaContent) else {},
         )
-        result = store.save_item(front, metadata, content.body, content.assets, refresh)
+        files = dict(content.assets)
+        if isinstance(content, youtube.MediaContent) and content.vtt is not None:
+            files["source.vtt"] = content.vtt.encode("utf-8")
+        result = store.save_item(front, metadata, content.body, files, refresh)
+        if isinstance(content, youtube.MediaContent):
+            result.warnings.extend(content.warnings)
         index.sync(store)
     if enrich:
         result.enrichment_skipped_reason = (

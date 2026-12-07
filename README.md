@@ -59,9 +59,11 @@ keep save https://example.org/article --library /path/to/library
 keep search "reference" --library /path/to/library --json
 ```
 
-Phase 1 implements storage, direct web/capture saving, local image preservation,
-search, bounded reads and cache rebuilds. Native media acquisition, authenticated
-browser transports and model-backed enrichment/retrieval follow in later phases.
+Storage, direct web/capture saving, media transcripts and keyframes, optional local
+media downloads, YouTube search, structured-source watches, local search and bounded
+reads are implemented. Install ffmpeg for explicit frame extraction and media
+conversion. Authenticated browser transports and model-backed enrichment/retrieval
+follow in later phases.
 
 See the [CLI reference](docs/02-cli.md) for every flag and the [library reference](docs/01-library.md) for the Python surface.
 
