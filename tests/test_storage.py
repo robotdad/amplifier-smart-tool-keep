@@ -319,3 +319,57 @@ def test_smb_atomic_write_falls_back_to_backup_swap_on_samba_replace_error(
     backend.write_bytes_atomic("items/note/note.md", b"version-2")
     assert backend.read_bytes("items/note/note.md") == b"version-2"
     assert backend.list_dir("items/note") == ["note.md"]
+
+
+async def test_init_set_default_persists_and_connects_second_machine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from typer.testing import CliRunner
+
+    from keep.cli import app
+    from keep.storage.config import load_user_config
+
+    monkeypatch.delenv("KEEP_LIBRARY", raising=False)
+    shared = tmp_path / "nas-home" / "keep"
+    machine1_cfg = tmp_path / "m1-cfg"
+    machine1_cache = tmp_path / "m1-cache"
+    monkeypatch.setenv("KEEP_CONFIG_DIR", str(machine1_cfg))
+    monkeypatch.setenv("KEEP_CACHE_DIR", str(machine1_cache))
+
+    # Plain init without --set-default does not persist default_library.
+    other = tmp_path / "other-lib"
+    plain = lib.init_library(other)
+    assert plain.created is True
+    assert plain.default_saved is False
+    assert load_user_config().get("default_library") is None
+
+    # init --set-default creates the subfolder and persists default_library.
+    first = lib.init_library(shared, set_default=True)
+    assert first.created is True
+    assert first.default_saved is True
+    assert load_user_config()["default_library"] == str(shared)
+
+    # Save an item using the persisted default library (no library= argument).
+    saved = await lib.save_source(capture=b"# Shared Note\n\nSaved from machine one.", format="md", title="Shared Note")
+    assert saved.status == "saved"
+
+    # Second machine with fresh config and cache connects via CLI `keep init --library ... --set-default`.
+    machine2_cfg = tmp_path / "m2-cfg"
+    machine2_cache = tmp_path / "m2-cache"
+    monkeypatch.setenv("KEEP_CONFIG_DIR", str(machine2_cfg))
+    monkeypatch.setenv("KEEP_CACHE_DIR", str(machine2_cache))
+
+    runner = CliRunner()
+    res = runner.invoke(app, ["init", "--library", str(shared), "--set-default", "--json"])
+    assert res.exit_code == 0, res.output
+    payload = json.loads(res.stdout)
+    assert payload["created"] is False
+    assert payload["default_saved"] is True
+    assert payload["library_id"] == first.library_id
+
+    # Subsequent CLI list works with no --library flag and sees machine 1's saved item.
+    listed = runner.invoke(app, ["list", "--json"])
+    assert listed.exit_code == 0, listed.output
+    list_data = json.loads(listed.stdout)
+    assert list_data["total"] == 1
+    assert list_data["items"][0]["item_id"] == saved.item_id

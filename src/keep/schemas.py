@@ -268,6 +268,7 @@ class InitResult(BaseModel):
     backend: Literal["local", "smb"]
     created: bool
     cache_dir: str
+    default_saved: bool = False
 
 
 class StorageStatus(BaseModel):

@@ -51,9 +51,13 @@ from keep.schemas import (
 )
 
 
-def init_library(library: str | Path | None = None, create_parents: bool = True) -> InitResult:
-    """Initialize a fresh library, or return its existing identity."""
-    return init_capability.init_library(library, create_parents)
+def init_library(
+    library: str | Path | None = None,
+    create_parents: bool = True,
+    set_default: bool = False,
+) -> InitResult:
+    """Initialize a fresh library, or connect to an existing one and optionally save it as default."""
+    return init_capability.init_library(library, create_parents, set_default)
 
 
 def storage_status(library: str | Path | None = None) -> StorageStatus:

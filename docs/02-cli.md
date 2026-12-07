@@ -28,8 +28,10 @@ keep manifest
 
 ## keep init
 
-`keep init [--library <location>] [--json]` calls `lib.init_library()`.
-Creates a fresh library explicitly; do not use to repair a disconnected mount.
+`keep init [--library <location>] [--set-default] [--json]` calls `lib.init_library()`.
+Creates a fresh library explicitly, or connects safely to an existing library (`created: false`).
+Pass `--set-default` to persist the chosen location in per-user config so subsequent commands
+use it without `--library`. Do not use to repair a disconnected mount.
 
 ## keep storage
 

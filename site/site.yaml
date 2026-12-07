@@ -15,8 +15,8 @@ standfirst: >-
 tint: '#e4bc78'
 accent: '#5b6c5a'
 prompt: >-
-  Go to https://github.com/robotdad/amplifier-smart-tool-keep and install Keep and its skill.
-  Use Amplifier Agent and point it at my shared library.
+  Go to https://github.com/robotdad/amplifier-smart-tool-keep, install Keep and its skill,
+  and help me set up my library.
 prerequisites: >-
   Python 3.13+ and uv. Saving, searching, framing, and watching work with no model credentials.
   Enrichment, smart site fetch, vision frame discovery, and grounded synthesis run through Amplifier Agent.

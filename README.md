@@ -30,6 +30,27 @@ uv tool install "keep[all] @ git+https://github.com/robotdad/amplifier-smart-too
 keep manifest
 ```
 
+## First-time setup
+
+Initialize a library once on this machine. Pass `--set-default` to save your chosen path in per-user config (`~/.config/keep/config.json`) so every later command and agent uses it automatically without repeating `--library`:
+
+```bash
+# Local default library (~/.local/share/keep/library)
+keep init
+
+# Shared folder or mounted NAS: use a dedicated subfolder (Keep creates it if needed)
+keep init --library ~/nas/home/keep --set-default
+
+# Direct authenticated SMB NAS (prompts for credentials, stores in OS keyring)
+keep storage auth --library "smb://host/share/keep"
+keep init --library "smb://host/share/keep" --set-default
+
+# Verify library health and optional prerequisites
+keep doctor
+```
+
+Always point Keep at a dedicated subfolder (such as `.../keep`) rather than a general home directory holding unrelated files. Running `keep init --library <existing-library> --set-default` on another computer or in a new agent connects safely to the existing library (`created: false`) without overwriting saved items, and builds that machine's local search cache automatically.
+
 To use it as a library:
 
 ```bash

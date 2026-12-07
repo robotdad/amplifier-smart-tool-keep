@@ -165,9 +165,15 @@ TransportOption = Annotated[Literal["auto", "direct", "browser-bridge", "browser
 
 @app.command("init")
 @_errors
-def init_command(library: LibraryOption = None, json: JsonOption = False) -> None:
-    """Initialize a fresh library. Deterministic."""
-    _emit(lib.init_library(library), json)
+def init_command(
+    library: LibraryOption = None,
+    set_default: Annotated[
+        bool, typer.Option("--set-default", help="Persist the chosen library as this machine's default.")
+    ] = False,
+    json: JsonOption = False,
+) -> None:
+    """Initialize a fresh library or connect to an existing one. Deterministic."""
+    _emit(lib.init_library(library, set_default=set_default), json)
 
 
 @app.command("storage")

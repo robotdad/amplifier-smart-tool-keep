@@ -15,8 +15,12 @@ library marker and fails loudly on a missing or potentially disconnected mount.
 
 ### init
 
-`init_library(library=None, create_parents=True) -> InitResult` creates
-`.keep-library.json`, `items/`, and `watches/`. Repeated calls return the same identity.
+`init_library(library=None, create_parents=True, set_default=False) -> InitResult` creates
+`.keep-library.json`, `items/`, and `watches/`. Repeated calls return the same identity
+(`created=False`) without overwriting existing items. When `set_default=True`, the resolved
+library location is persisted as `default_library` in per-user config (`default_saved=True`),
+which also lets a new machine connect cleanly to an existing shared library. Always point Keep
+at a dedicated subfolder (such as `<nas-home>/keep`) rather than a general home directory.
 
 ### storage
 

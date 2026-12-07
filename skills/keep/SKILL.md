@@ -24,6 +24,14 @@ uv add "keep[all] @ git+https://github.com/robotdad/amplifier-smart-tool-keep"
 # once, without installing
 uvx --from "keep[all] @ git+https://github.com/robotdad/amplifier-smart-tool-keep" keep --help
 ```
+## First-time setup
+
+When helping a user set up Keep for the first time (or connecting a new machine to an existing library):
+- Ask whether they want a local library or already have a shared/NAS folder to use.
+- Always point Keep at a dedicated subfolder (for example `<nas-home>/keep` or `smb://host/share/keep`), not a general home directory holding unrelated files. `keep init` creates missing folders automatically.
+- Run `keep init --library <path> --set-default` to initialize a new library or safely connect to an existing one (`created: false`, preserving all existing items) and save it as this machine's default library. For direct `smb://` storage, run `keep storage auth --library "smb://..."` interactively first so credentials stay in the OS keyring.
+- Verify with `keep doctor`.
+
 ## Use it
 
 Run `keep --help`. It prints the tool's skill: when to use it, every capability, sharp
