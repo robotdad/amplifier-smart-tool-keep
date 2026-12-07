@@ -1,6 +1,6 @@
 # Acquisition, Authenticated Transports, and Member Etiquette Contract - v1
 
-Status: Approved (2026-12-06)
+Status: Approved (2026-12-06; amended 2026-12-07 with explicit owner sign-off)
 Relies on: `docs/00-vision.md`, `contracts/invocation.v1.md`, and `contracts/library-and-format.v1.md`.
 
 **Who relies on this:** People saving articles from public websites and paid member publications, agents running `save`, `watch`, or `fetch`, and site-access workflows that must stay polite, reliable, and clearly within personal-use boundaries.
@@ -14,7 +14,7 @@ Relies on: `docs/00-vision.md`, `contracts/invocation.v1.md`, and `contracts/lib
 1. **Use the lightest working transport first.**
    Keep resolves any source through three ordered tiers (overridable when a caller specifies a transport explicitly), recording in provenance which transport was used:
    - **Direct / structured (no browser):** Native `.md` twins when offered, static HTML extraction preserving tables/code/images, RSS/Atom/JSON feeds (including private authenticated member feeds such as paid newsletters and podcasts), and media URLs via `yt-dlp`.
-   - **Real authenticated browser session (dual transport):** Used when a page needs JavaScript rendering or an active member login. Keep supports both a **live browser bridge** (preferred when connected, reusing your real daily browser's logins, passkeys, 2FA, and image/Referer context) and a **standalone persistent headed Chromium profile** (`keep auth <site>` opens a real browser window where you sign in yourself; Keep never reads or stores site passwords, and keeps browser profile state in per-user storage outside the library).
+   - **Real authenticated browser session (dual transport):** Used when a page needs JavaScript rendering or an active member login. Keep supports both a **live browser bridge** (preferred when connected, reusing your real daily browser's logins, passkeys, 2FA, and image/Referer context) and a **standalone persistent headed Chromium profile** (`keep auth <site>` opens a real browser window where you sign in yourself; Keep never reads or stores site passwords, never bypasses OS browser cookie-database locks or protections, and keeps browser profile and imported media cookie state (`0600`) in per-user storage outside the library). For authenticated media (`yt-dlp`), see `contracts/media-and-keyframes.v1.md`.
    - **Caller-supplied capture (universal fallback):** `save` accepts already-captured HTML, MHTML, PDF, Markdown, or plain text paired with a canonical source URL so even the strictest sites can always be saved into the same library format.
 
 2. **Respect paywalls, logins, and bot challenges without bypassing them.**

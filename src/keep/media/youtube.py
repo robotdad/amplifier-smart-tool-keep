@@ -1,7 +1,10 @@
 """Caption-first media capture and targeted, deterministic frame extraction."""
 
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 import hashlib
 import html
 from io import BytesIO
@@ -12,8 +15,9 @@ import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+import time
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 import httpx
 from PIL import Image
@@ -164,19 +168,167 @@ def search_vtt_cues(vtt_text: str, query: str, context_lines: int = 2) -> list[t
     return result
 
 
+def _redact_url(url: str) -> str:
+    parsed = urlsplit(url)
+    return urlunsplit((parsed.scheme, parsed.netloc.rsplit("@", 1)[-1], parsed.path, "", ""))
+
+
+def _classify_media_error(exc: Exception, stage: str, auth_mode: str) -> KeepError:
+    """Inspect transport evidence but never retain exception text or request URLs."""
+    pending = [exc]
+    seen: set[int] = set()
+    http_status = None
+    retry_after = None
+    auth_failure = False
+    while pending:
+        current = pending.pop(0)
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        text = str(current).lower().replace("\u2019", "'")
+        auth_failure |= any(
+            marker in text
+            for marker in (
+                "sign in",
+                "sign-in",
+                "login required",
+                "not a bot",
+                "bot check",
+                "bot-check",
+                "cookies have expired",
+                "cookies are no longer valid",
+                "cookie expired",
+                "cookies expired",
+                "cookies rejected",
+                "cookies-invalid",
+                "authentication required",
+            )
+        )
+        response = getattr(current, "response", None)
+        if http_status is None:
+            for source in (current, response):
+                status = (
+                    getattr(source, "status", None)
+                    or getattr(source, "code", None)
+                    or getattr(source, "status_code", None)
+                )
+                if isinstance(status, int) and 100 <= status <= 599:
+                    http_status = status
+                    break
+            if http_status is None and (match := re.search(r"http error (\d{3})", text)):
+                http_status = int(match[1])
+        headers = getattr(response, "headers", None)
+        if headers is None:
+            headers = getattr(current, "headers", None)
+        if headers is not None and retry_after is None:
+            value = next((value for key, value in headers.items() if key.lower() == "retry-after"), None)
+            if isinstance(value, str):
+                try:
+                    if re.fullmatch(r"\d+(?:\.\d+)?", value.strip()):
+                        retry_after = float(value)
+                    else:
+                        date = parsedate_to_datetime(value)
+                        retry_after = max(0.0, (date - datetime.now(UTC)).total_seconds())
+                except (ValueError, TypeError, OverflowError):
+                    pass
+        exc_info = getattr(current, "exc_info", None)
+        for cause in (
+            current.__cause__,
+            current.__context__,
+            getattr(current, "cause", None),
+            exc_info[1] if isinstance(exc_info, tuple) and len(exc_info) > 1 else None,
+        ):
+            if isinstance(cause, Exception):
+                pending.append(cause)
+    auth_failure |= http_status in (401, 403)
+    retryable = http_status == 429 or (not auth_failure and http_status in (500, 502, 503, 504))
+    details = {
+        "stage": stage,
+        "http_status": http_status,
+        "retry_after_seconds": retry_after,
+        "retryable": retryable,
+        "auth_mode": auth_mode,
+    }
+    import_tip = (
+        "Run keep auth youtube --import-cookies with a fresh export from an incognito/private window; "
+        "close that window without logging out to avoid cookie rotation."
+    )
+    if http_status == 429:
+        message = f"Media {stage} request returned HTTP 429 (rate limited)."
+        remedy = f"Server Retry-After: {retry_after:g} seconds. " if retry_after is not None else ""
+        remedy += "Wait before retrying. "
+        if auth_mode == "anonymous":
+            remedy += import_tip + " "
+        remedy += "If you already have a complete transcript, use --transcript-file PATH."
+    elif auth_failure:
+        message = (
+            f"Media {stage} authentication failed: cookies were rejected or expired; no anonymous fallback was attempted."
+            if auth_mode != "anonymous"
+            else f"Media {stage} requires authentication or encountered a sign-in/bot check."
+        )
+        remedy = (
+            import_tip + " Or re-sign in via keep auth https://www.youtube.com and use --transport browser-profile."
+        )
+    else:
+        message = f"Media {stage} request failed" + (f" with HTTP {http_status}." if http_status else ".")
+        remedy = "Check network access and yt-dlp/ffmpeg availability; verify the URL and selected cookie source."
+    code = (
+        "media-auth-required"
+        if auth_failure and http_status != 429
+        else {
+            "metadata": "media-fetch-failed",
+            "download": "media-download-failed",
+        }.get(stage, "media-resource-failed")
+    )
+    return KeepError(code, message, remedy, details)
+
+
+class _QuietMediaLogger:
+    """yt-dlp messages may include signed URLs or cookie material."""
+
+    def debug(self, message: str) -> None:
+        pass
+
+    def warning(self, message: str) -> None:
+        pass
+
+    def error(self, message: str) -> None:
+        pass
+
+
 def _options(cookies_file: str | Path | None = None) -> dict[str, Any]:
-    options: dict[str, Any] = {"quiet": True, "no_warnings": True, "noplaylist": True}
+    options: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "noprogress": True,
+        "logger": _QuietMediaLogger(),
+    }
     if cookies_file is not None:
+        from keep.media.cookies import parse_cookie_input
+
         cookies = Path(cookies_file).expanduser()
         if not cookies.is_file():
             raise KeepError(
                 "cookies-file-missing", "The supplied cookies file is missing.", "Supply a Netscape cookies file."
             )
+        try:
+            raw_cookies = cookies.read_text(encoding="utf-8")
+            if not re.match(r"#(?: Netscape)? HTTP Cookie File", raw_cookies):
+                raise ValueError
+            # yt-dlp's malformed-row warning bypasses its logger and includes cookie values.
+            parse_cookie_input(raw_cookies)
+        except (OSError, UnicodeError, ValueError):
+            raise KeepError(
+                "cookies-invalid",
+                "The selected cookie file is not readable Netscape cookies.txt.",
+                "Re-import via keep auth youtube --import-cookies with a fresh export.",
+            ) from None
         options["cookiefile"] = str(cookies)
     return options
 
 
-def resolve_media(url: str, cookies_file: str | Path | None = None) -> dict[str, Any]:
+def resolve_media(url: str, cookies_file: str | Path | None = None, auth_mode: str = "anonymous") -> dict[str, Any]:
     try:
         with YoutubeDL({**_options(cookies_file), "skip_download": True, "format": "bestvideo/best"}) as downloader:
             info = downloader.extract_info(url, download=False)
@@ -185,25 +337,36 @@ def resolve_media(url: str, cookies_file: str | Path | None = None) -> dict[str,
                 "media-invalid", "Expected one media item.", "Supply a video URL, not a channel or playlist."
             )
         return info
-    except DownloadError:
-        raise KeepError(
-            "media-fetch-failed", "Media metadata could not be fetched.", "Check the URL, network or --cookies-file."
-        ) from None
-
-
-def read_resource(url: str, cookies_file: str | Path | None = None, headers: dict | None = None) -> bytes:
-    try:
-        with (
-            YoutubeDL(_options(cookies_file)) as downloader,
-            downloader.urlopen(Request(url, headers=headers or {})) as response,
-        ):
-            return response.read()
     except KeepError:
         raise
-    except Exception:
-        raise KeepError(
-            "media-resource-failed", "A media resource could not be fetched.", "Check access, cookies and network."
-        ) from None
+    except Exception as error:
+        raise _classify_media_error(error, "metadata", auth_mode) from None
+
+
+def read_resource(
+    url: str,
+    cookies_file: str | Path | None = None,
+    headers: dict | None = None,
+    auth_mode: str = "anonymous",
+    stage: str = "captions",
+    max_retries: int = 2,
+    sleep_fn: Callable[[float], Any] = time.sleep,
+) -> bytes:
+    for attempt in range(max(0, max_retries) + 1):
+        try:
+            with (
+                YoutubeDL(_options(cookies_file)) as downloader,
+                downloader.urlopen(Request(url, headers=headers or {})) as response,
+            ):
+                return response.read()
+        except KeepError:
+            raise
+        except Exception as error:
+            classified = _classify_media_error(error, stage, auth_mode)
+            if classified.details["http_status"] != 429 or attempt >= max_retries:
+                raise classified from None
+            sleep_fn(min(classified.details["retry_after_seconds"] or float(2**attempt), 10.0))
+    raise AssertionError("Unreachable bounded resource retry")
 
 
 def encode_image(data: bytes, image_format: ImageFormat) -> bytes:
@@ -298,7 +461,11 @@ def extract_frame_ffmpeg(
 
 
 def storyboard_frame(
-    info: dict[str, Any], timestamp: float, image_format: ImageFormat, cookies_file: str | Path | None
+    info: dict[str, Any],
+    timestamp: float,
+    image_format: ImageFormat,
+    cookies_file: str | Path | None,
+    auth_mode: str = "anonymous",
 ) -> bytes:
     formats = [
         entry for entry in info.get("formats", []) if entry.get("protocol") == "mhtml" and entry.get("fragments")
@@ -315,7 +482,7 @@ def storyboard_frame(
     for fragment in storyboard["fragments"]:
         duration = float(fragment.get("duration") or info.get("duration") or 1)
         if timestamp < elapsed + duration or fragment is storyboard["fragments"][-1]:
-            data = read_resource(fragment["url"], cookies_file, info.get("http_headers"))
+            data = read_resource(fragment["url"], cookies_file, info.get("http_headers"), auth_mode, "storyboard")
             with Image.open(BytesIO(data)) as image:
                 cell = min(rows * columns - 1, int(max(0, timestamp - elapsed) / duration * rows * columns))
                 width, height = image.width // columns, image.height // rows
@@ -328,7 +495,7 @@ def storyboard_frame(
 
 
 def download_media_file(
-    url: str, audio_only: bool, output_dir: Path, cookies_file: Path | None = None
+    url: str, audio_only: bool, output_dir: Path, cookies_file: Path | None = None, auth_mode: str = "anonymous"
 ) -> tuple[Path, str]:
     output_dir.mkdir(parents=True, exist_ok=True)
     options = {
@@ -343,10 +510,10 @@ def download_media_file(
     try:
         with YoutubeDL(options) as downloader:
             downloader.extract_info(url, download=True)
-    except DownloadError:
-        raise KeepError(
-            "media-download-failed", "Media download failed.", "Check ffmpeg, network and --cookies-file."
-        ) from None
+    except KeepError:
+        raise
+    except Exception as error:
+        raise _classify_media_error(error, "download", auth_mode) from None
     paths = [path for path in output_dir.iterdir() if path.suffix in ((".mp3", ".m4a") if audio_only else (".mp4",))]
     if not paths:
         raise KeepError("media-download-failed", "No downloaded media was produced.", "Check yt-dlp and ffmpeg.")
@@ -355,7 +522,7 @@ def download_media_file(
 
 
 def media_assets(
-    url: str, keep_video: bool, keep_audio: bool, cookies_file: str | Path | None
+    url: str, keep_video: bool, keep_audio: bool, cookies_file: str | Path | None, auth_mode: str = "anonymous"
 ) -> tuple[dict[str, bytes], list[AssetRecord], str | None]:
     assets: dict[str, bytes] = {}
     records: list[AssetRecord] = []
@@ -363,7 +530,7 @@ def media_assets(
     for audio_only in ([False] if keep_video else []) + ([True] if keep_audio else []):
         with TemporaryDirectory(prefix="keep-download-") as directory:
             path, content_type = download_media_file(
-                url, audio_only, Path(directory), Path(cookies_file) if cookies_file else None
+                url, audio_only, Path(directory), Path(cookies_file) if cookies_file else None, auth_mode
             )
             relative = f"assets/media/{path.name}"
             data = path.read_bytes()
@@ -372,7 +539,7 @@ def media_assets(
             AssetRecord(
                 local_path=relative,
                 role="audio" if audio_only else "video",
-                original_url=url,
+                original_url=_redact_url(url),
                 content_type=content_type,
                 sha256=hashlib.sha256(data).hexdigest(),
                 byte_size=len(data),
@@ -401,21 +568,40 @@ def acquire_media(
     keep_audio: bool = False,
     cookies_file: str | Path | None = None,
     languages: list[str] | None = None,
+    auth_mode: str = "anonymous",
+    transcript_file: str | Path | None = None,
 ) -> MediaContent:
     if image_format not in ("jpg", "png"):
         raise KeepError("image-format-invalid", "Unsupported image format.", "Use jpg or png.")
     if not math.isfinite(chapter_offset):
         raise KeepError("chapter-offset-invalid", "Chapter offset must be finite.", "Use an offset in seconds.")
-    info = resolve_media(url, cookies_file)
+    supplied = None
+    supplied_hash = None
+    if transcript_file is not None:
+        try:
+            raw = Path(transcript_file).expanduser().read_bytes()
+            supplied = raw.decode("utf-8")
+            if not supplied.strip():
+                raise ValueError
+            supplied_hash = hashlib.sha256(raw).hexdigest()
+        except (OSError, UnicodeError, ValueError):
+            raise KeepError(
+                "transcript-file-invalid",
+                "The supplied transcript is missing, empty or unreadable.",
+                "Pass a non-empty UTF-8 transcript file with the media URL.",
+            ) from None
+    info = resolve_media(url, cookies_file, auth_mode)
     video_id = str(info.get("id") or "")
     template = (
-        f"https://www.youtube.com/watch?v={video_id}&t={{seconds}}s" if is_youtube_url(url) else url + "#t={seconds}"
+        f"https://www.youtube.com/watch?v={video_id}&t={{seconds}}s"
+        if is_youtube_url(url)
+        else _redact_url(url) + "#t={seconds}"
     )
     uploaded = info.get("upload_date") or info.get("release_date")
     published = datetime.strptime(uploaded, "%Y%m%d").date().isoformat() if uploaded else None
     content = MediaContent(
         "",
-        info.get("title") or video_id or url,
+        info.get("title") or video_id or _redact_url(url),
         url,
         "yt-dlp",
         source_type="video",
@@ -423,21 +609,37 @@ def acquire_media(
         published=published,
     )
     transcript_source: TranscriptSource = "none"
-    for collection, source_kind in (("subtitles", "manual"), ("automatic_captions", "auto")):
+    supplied_format = None
+    if supplied is not None:
+        transcript_source = "supplied"
+        genuine_vtt = False
+        if supplied.lstrip().startswith("WEBVTT"):
+            with suppress(KeepError):
+                genuine_vtt = bool(parse_vtt_cues(supplied))
+        supplied_format = "webvtt" if genuine_vtt else "text"
+        if genuine_vtt:
+            content.vtt = supplied
+    for collection, source_kind in (
+        () if supplied is not None else (("subtitles", "manual"), ("automatic_captions", "auto"))
+    ):
         for language in languages or ["en"]:
             tracks = info.get(collection, {}).get(language, [])
             track = next((entry for entry in tracks if entry.get("ext") == "vtt"), None)
             if track:
-                content.vtt = read_resource(track["url"], cookies_file, info.get("http_headers")).decode("utf-8")
+                content.vtt = read_resource(
+                    track["url"], cookies_file, info.get("http_headers"), auth_mode, "captions"
+                ).decode("utf-8")
                 transcript_source = "manual" if source_kind == "manual" else "auto"
                 break
         if content.vtt is not None:
             break
-    if content.vtt is None:
+    if content.vtt is None and supplied is None:
         content.warnings.append(
             "No captions available. Use --keep-audio or --keep-video for an optional local copy and caller-supplied speech-to-text."
         )
-    content.assets, content.asset_records, media_file = media_assets(url, keep_video, keep_audio, cookies_file)
+    content.assets, content.asset_records, media_file = media_assets(
+        url, keep_video, keep_audio, cookies_file, auth_mode
+    )
     content.video_fields = {
         "video_id": video_id,
         "channel_id": info.get("channel_id"),
@@ -455,8 +657,16 @@ def acquire_media(
         "title": content.title,
         "channel": info.get("channel"),
         "description": info.get("description") or "",
-        "thumbnail": info.get("thumbnail"),
+        "thumbnail": _redact_url(info["thumbnail"]) if info.get("thumbnail") else None,
+        "auth_mode": auth_mode,
     }
+    if supplied is not None:
+        content.media_metadata.update(
+            {
+                "supplied_transcript_format": supplied_format,
+                "supplied_transcript_sha256": supplied_hash,
+            }
+        )
     thumbnails = sorted(
         info.get("thumbnails") or [],
         key=lambda entry: ((entry.get("width") or 0) * (entry.get("height") or 0), entry.get("preference") or 0),
@@ -468,15 +678,22 @@ def acquire_media(
     lines: list[str] = []
     for thumbnail in thumbnail_urls:
         try:
-            data = encode_image(read_resource(thumbnail, cookies_file, info.get("http_headers")), image_format)
+            data = encode_image(
+                read_resource(thumbnail, cookies_file, info.get("http_headers"), auth_mode, "thumbnail"), image_format
+            )
             path = f"assets/title-card.{image_format}"
             content.assets[path] = data
             content.asset_records.append(
-                image_record(path, data, role="title_card", original_url=thumbnail, extraction_method="thumbnail")
+                image_record(
+                    path, data, role="title_card", original_url=_redact_url(thumbnail), extraction_method="thumbnail"
+                )
             )
             lines = [f"![Title Card]({path})", ""]
             break
-        except (KeepError, OSError, ValueError):
+        except KeepError as error:
+            if error.code == "media-auth-required":
+                raise
+        except (OSError, ValueError):
             continue
     if not lines:
         content.warnings.append("No title card could be downloaded.")
@@ -486,7 +703,7 @@ def acquire_media(
                 role="title_card",
                 status="failed",
                 error="No downloadable thumbnail.",
-                original_url=info.get("thumbnail"),
+                original_url=_redact_url(info["thumbnail"]) if info.get("thumbnail") else None,
             )
         )
     if info.get("description"):
@@ -524,7 +741,7 @@ def acquire_media(
                 except KeepError:
                     if local_source:
                         raise
-                    data = storyboard_frame(info, timestamp, image_format, cookies_file)
+                    data = storyboard_frame(info, timestamp, image_format, cookies_file, auth_mode)
                     method = "storyboard"
                 path = f"assets/chapters/ch-{index:02d}-{frame_filename(timestamp)}.{image_format}"
                 chapter.keyframe_path = path
@@ -541,6 +758,8 @@ def acquire_media(
                 )
                 lines += [f"![{chapter.title}]({path})", ""]
             except KeepError as error:
+                if error.code == "media-auth-required":
+                    raise
                 content.warnings.append(f"Chapter {index}: {error}")
                 content.asset_records.append(
                     AssetRecord(
@@ -556,6 +775,8 @@ def acquire_media(
         "",
         vtt_to_clean_text(content.vtt)
         if content.vtt
+        else supplied
+        if supplied is not None
         else "No captions were available. Request --keep-audio or --keep-video for optional speech-to-text.",
         "",
     ]

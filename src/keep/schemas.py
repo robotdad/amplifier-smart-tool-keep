@@ -1,4 +1,4 @@
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -99,11 +99,12 @@ class KeepError(Exception):
     fix it.
     """
 
-    def __init__(self, code: str, message: str, remedy: str) -> None:
+    def __init__(self, code: str, message: str, remedy: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(code, message, remedy)
         self.code = code
         self.message = message
         self.remedy = remedy
+        self.details = details or {}
 
     def __str__(self) -> str:
         return f"{self.message} {self.remedy}"
@@ -155,7 +156,7 @@ class Capability(NamedTuple):
 
 SourceType = Literal["article", "video", "podcast", "pdf", "note"]
 ImageFormat = Literal["jpg", "png"]
-TranscriptSource = Literal["manual", "auto", "stt", "none"]
+TranscriptSource = Literal["manual", "auto", "supplied", "none"]
 TransportKind = Literal[
     "md-suffix",
     "html",
@@ -510,6 +511,8 @@ class AuthStatus(BaseModel):
     profile_exists: bool
     playwright_installed: bool
     site_authenticated: bool | None = None
+    youtube_cookies_path: str | None = None
+    youtube_cookies_saved: bool = False
     detail: str
 
 

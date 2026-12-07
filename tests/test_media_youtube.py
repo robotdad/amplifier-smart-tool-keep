@@ -1,11 +1,16 @@
 """Hermetic media integration: real video, real frames and mocked service metadata."""
 
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from email.message import Message
+from email.utils import format_datetime
+import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
 import subprocess
 from typing import Any
+from urllib.error import HTTPError
 
 from conftest import HttpFixture, png_bytes
 import httpx
@@ -13,11 +18,13 @@ from PIL import Image
 import pytest
 from typer.testing import CliRunner
 from yt_dlp import YoutubeDL
+from yt_dlp.utils import DownloadError, ExtractorError
 
 from keep import lib
 from keep.cli import app
 from keep.index.cache import IndexCache
 from keep.media import youtube
+from keep.media.cookies import import_youtube_cookies
 from keep.schemas import ImageFormat, KeepError
 from keep.storage.backend import LocalStorageBackend, open_backend
 from keep.storage.library import LibraryStore
@@ -694,3 +701,444 @@ def test_api_nonquota_failure_is_not_silently_degraded(monkeypatch: pytest.Monke
     with pytest.raises(KeepError) as failure:
         lib.youtube_search("fixture", force_backend="api", api_key="fixture")
     assert failure.value.code == "youtube-api-failed"
+
+
+def media_http_error(status: int = 429, retry_after: str | None = "30") -> HTTPError:
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return HTTPError(
+        "https://media.example.test/captions?signature=fixture-signed-secret#private",
+        status,
+        "fixture-cookie-secret",
+        headers,
+        None,
+    )
+
+
+@pytest.mark.parametrize(("retry_after", "expected_sleeps"), [("30", [10.0, 10.0]), (None, [1.0, 2.0])])
+def test_caption_429_bounded_retry_and_secret_safe_details(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    retry_after: str | None,
+    expected_sleeps: list[float],
+) -> None:
+    calls = []
+    sleeps: list[float] = []
+
+    def fail(downloader: YoutubeDL, request: Any) -> Any:
+        calls.append(request.url)
+        raise media_http_error(retry_after=retry_after)
+
+    monkeypatch.setattr(YoutubeDL, "urlopen", fail)
+    with pytest.raises(KeepError) as failure:
+        youtube.read_resource(
+            "https://media.example.test/captions?signature=fixture-signed-secret",
+            auth_mode="anonymous",
+            sleep_fn=sleeps.append,
+        )
+    assert len(calls) == 3
+    assert sleeps == expected_sleeps
+    error = failure.value
+    assert error.details == {
+        "stage": "captions",
+        "http_status": 429,
+        "retry_after_seconds": 30.0 if retry_after else None,
+        "retryable": True,
+        "auth_mode": "anonymous",
+    }
+    assert "HTTP 429" in str(error)
+    assert "--transcript-file" in error.remedy
+    assert "incognito" in error.remedy
+    assert "without logging out" in error.remedy
+    assert "keep auth youtube --import-cookies" in error.remedy
+    output = str(error) + repr(error.details) + str(capsys.readouterr())
+    assert "fixture-cookie-secret" not in output
+    assert "fixture-signed-secret" not in output
+    assert "signature=" not in output
+
+
+def test_resource_429_eventual_success_and_retry_bound_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+    sleeps: list[float] = []
+
+    def read(downloader: YoutubeDL, request: Any) -> BytesIO:
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            raise media_http_error(retry_after="2")
+        return BytesIO(b"complete captions")
+
+    monkeypatch.setattr(YoutubeDL, "urlopen", read)
+    assert youtube.read_resource(URL, sleep_fn=sleeps.append) == b"complete captions"
+    assert sleeps == [2, 2]
+    calls = 0
+    with pytest.raises(KeepError):
+        youtube.read_resource(URL, max_retries=0, sleep_fn=sleeps.append)
+    assert calls == 1
+
+
+def test_error_classification_uses_headers_not_message_and_nested_causes() -> None:
+    cause = media_http_error()
+    wrapped = DownloadError("HTTP Error 429 fixture-cookie-secret", exc_info=(HTTPError, cause, None))
+    error = youtube._classify_media_error(wrapped, "captions", "saved_cookies")
+    assert error.details["retry_after_seconds"] == 30
+    assert error.details["auth_mode"] == "saved_cookies"
+    extractor = ExtractorError("request failed", cause=cause)
+    assert youtube._classify_media_error(extractor, "metadata", "cookies_file").details["http_status"] == 429
+    plain = Exception("HTTP Error 429; Retry-After: 30 https://media.test/?private=fixture-cookie-secret")
+    assert youtube._classify_media_error(plain, "captions", "anonymous").details["retry_after_seconds"] is None
+    caused = Exception("wrapper")
+    caused.__cause__ = cause
+    assert youtube._classify_media_error(caused, "download", "env_cookies").details["stage"] == "download"
+    assert youtube._redact_url("https://media.test/file?signature=secret#private") == "https://media.test/file"
+
+
+@pytest.mark.parametrize("retry_after", ["date", "past", "invalid"])
+def test_retry_after_http_dates_and_invalid_headers(retry_after: str) -> None:
+    header = {
+        "date": format_datetime(datetime.now(UTC) + timedelta(seconds=60), usegmt=True),
+        "past": format_datetime(datetime.now(UTC) - timedelta(seconds=60), usegmt=True),
+        "invalid": "not-a-date",
+    }[retry_after]
+    details = youtube._classify_media_error(media_http_error(retry_after=header), "captions", "anonymous").details
+    if retry_after == "date":
+        assert 58 <= details["retry_after_seconds"] <= 60
+    else:
+        assert details["retry_after_seconds"] == (0 if retry_after == "past" else None)
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_cookie_rejection_has_no_retry_or_anonymous_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+) -> None:
+    path = import_youtube_cookies(raw="SID=fixture-cookie-secret")
+    calls = []
+    sleeps = []
+
+    def fail(downloader: YoutubeDL, request: Any) -> Any:
+        calls.append(downloader.params["cookiefile"])
+        raise media_http_error(status)
+
+    monkeypatch.setattr(YoutubeDL, "urlopen", fail)
+    with pytest.raises(KeepError) as failure:
+        youtube.read_resource(URL, path, auth_mode="saved_cookies", sleep_fn=sleeps.append)
+    assert calls == [str(path)]
+    assert not sleeps
+    assert failure.value.code == "media-auth-required"
+    assert failure.value.details["retryable"] is False
+    assert "rejected or expired" in str(failure.value)
+    assert "no anonymous fallback" in str(failure.value)
+    assert "keep auth https://www.youtube.com" in failure.value.remedy
+    assert "fixture-cookie-secret" not in str(failure.value)
+
+
+@pytest.mark.parametrize(
+    "marker", ["Sign in to confirm you're not a bot", "YouTube cookies are no longer valid", "Cookies have expired"]
+)
+def test_signin_and_expired_cookie_markers(marker: str) -> None:
+    error = youtube._classify_media_error(Exception(marker), "metadata", "cookies_file")
+    assert error.code == "media-auth-required"
+    assert error.details["retryable"] is False
+
+
+def test_ytdlp_metadata_error_logger_never_emits_raw_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fail(downloader: YoutubeDL, url: str, download: bool = True) -> Any:
+        downloader.report_error("HTTP Error 403; SID=fixture-cookie-secret https://media.test/?signature=secret")
+
+    monkeypatch.setattr(YoutubeDL, "extract_info", fail)
+    with pytest.raises(KeepError) as failure:
+        youtube.resolve_media(URL, auth_mode="cookies_file")
+    assert failure.value.details["stage"] == "metadata"
+    assert failure.value.details["http_status"] == 403
+    assert capsys.readouterr() == ("", "")
+    assert "fixture-cookie-secret" not in str(failure.value)
+    assert "signature=" not in str(failure.value)
+
+
+@pytest.mark.parametrize("genuine_vtt", [False, True])
+def test_transcript_file_cli_video_with_honest_provenance(
+    video_info: dict,
+    tmp_path: Path,
+    hermetic: Path,
+    web_server: HttpFixture,
+    genuine_vtt: bool,
+) -> None:
+    supplied = VTT if genuine_vtt else "00:00:01 Opening\r\n\r\n## Workflow\r\nAll supplied text, unchanged.\r\n"
+    path = tmp_path / ("captions.vtt" if genuine_vtt else "transcript.md")
+    path.write_bytes(supplied.encode("utf-8"))
+    video_info["thumbnail"] += "?signature=fixture-signed-secret"
+    video_info["thumbnails"] = [{"url": video_info["thumbnail"], "width": 64, "height": 48}]
+    result = CliRunner().invoke(app, ["save", URL, "--transcript-file", str(path), "--json"])
+    assert result.exit_code == 0, result.output
+    item_id = json.loads(result.stdout)["item_id"]
+    front, metadata, body = LibraryStore(open_backend()).read_item(item_id)
+    item_dir = hermetic / "items" / item_id
+    assert front.source_type == "video"
+    assert front.transcript_source == "supplied"
+    assert front.video_id == "fixture123"
+    assert front.author == "Fixture Studio"
+    assert front.published == "2026-12-01"
+    assert front.chapters_count == 3
+    assert len(metadata.chapters) == 3
+    assert (item_dir / "assets/title-card.jpg").is_file()
+    assert front.captions_vtt == ("source.vtt" if genuine_vtt else None)
+    assert (item_dir / "source.vtt").is_file() == genuine_vtt
+    if genuine_vtt:
+        assert (item_dir / "source.vtt").read_text() == VTT
+        assert youtube.vtt_to_clean_text(VTT) in body
+    else:
+        assert body.split("## Transcript\n\n", 1)[1] == supplied + "\n"
+    assert metadata.extra["supplied_transcript_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert metadata.extra["supplied_transcript_format"] == ("webvtt" if genuine_vtt else "text")
+    assert metadata.extra["auth_mode"] == "anonymous"
+    assert "fixture-signed-secret" not in metadata.model_dump_json()
+    assert "/source.vtt" not in web_server.requests
+    assert "/auto.vtt" not in web_server.requests
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["WEBVTT\n\nNot actually timecoded.\n", "WEBVTT\n\nbad --> bad\nText\n", "# Complete Markdown\n\nAll text.\n"],
+)
+def test_supplied_non_vtt_never_fabricates_vtt(video_info: dict, tmp_path: Path, text: str) -> None:
+    path = tmp_path / "transcript.txt"
+    path.write_text(text)
+    content = youtube.acquire_media(URL, transcript_file=path, include_chapters=False)
+    assert content.vtt is None
+    assert content.video_fields["captions_vtt"] is None
+    assert text in content.body
+
+
+@pytest.mark.parametrize("kind", ["missing", "empty", "whitespace", "directory", "binary"])
+def test_invalid_transcript_files_fail_before_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    path = tmp_path / "transcript"
+    if kind == "directory":
+        path.mkdir()
+    elif kind != "missing":
+        path.write_bytes({"empty": b"", "whitespace": b" \n", "binary": b"\xff"}[kind])
+    monkeypatch.setattr(
+        youtube, "resolve_media", lambda *args: pytest.fail("Invalid transcript must fail before network")
+    )
+    with pytest.raises(KeepError) as failure:
+        youtube.acquire_media(URL, transcript_file=path)
+    assert failure.value.code == "transcript-file-invalid"
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"from_file": "capture.txt"},
+        {"capture": "Captured text"},
+        {"target": "https://example.test/article"},
+        {"target": "local-file.md"},
+    ],
+)
+async def test_transcript_flag_invalid_combinations(hermetic: Path, options: dict) -> None:
+    lib.init_library()
+    arguments: dict[str, Any] = {"target": URL, "transcript_file": "transcript.txt", **options}
+    with pytest.raises(KeepError) as failure:
+        await lib.save_source(**arguments)
+    assert failure.value.code == "transcript-file-invalid"
+    assert not list((hermetic / "items").iterdir())
+
+
+@pytest.mark.parametrize("refresh", [False, True])
+def test_caption_failure_cli_diagnostics_preserve_existing_note(
+    video_info: dict,
+    hermetic: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    refresh: bool,
+) -> None:
+    runner = CliRunner()
+    capture = tmp_path / "capture.md"
+    capture.write_text("# Original note\n\nComplete transcript.\n")
+    if refresh:
+        initial = runner.invoke(app, ["save", URL, "--from-file", str(capture), "--json"])
+        assert initial.exit_code == 0, initial.output
+        assert "plain note" in initial.stderr
+        assert "--transcript-file" in initial.stderr
+    before = {path.relative_to(hermetic): path.read_bytes() for path in hermetic.rglob("*") if path.is_file()}
+    calls = []
+    sleeps = []
+    original_read = youtube.read_resource
+
+    def paced(*args: Any, **kwargs: Any) -> bytes:
+        return original_read(*args, **kwargs, sleep_fn=sleeps.append)
+
+    def fail(downloader: YoutubeDL, request: Any) -> Any:
+        calls.append(request.url)
+        raise media_http_error()
+
+    monkeypatch.setattr(youtube, "read_resource", paced)
+    monkeypatch.setattr(YoutubeDL, "urlopen", fail)
+    result = runner.invoke(app, ["save", URL, "--json"] + (["--refresh"] if refresh else []))
+    assert result.exit_code == 1
+    assert not result.stdout
+    assert "stage=captions" in result.stderr
+    assert "http_status=429" in result.stderr
+    assert "retry_after_seconds=30" in result.stderr
+    assert "auth_mode=anonymous" in result.stderr
+    assert "fixture-cookie-secret" not in result.stderr
+    assert "fixture-signed-secret" not in result.stderr
+    assert len(calls) == 3
+    assert sleeps == [10, 10]
+    after = {path.relative_to(hermetic): path.read_bytes() for path in hermetic.rglob("*") if path.is_file()}
+    assert before == after
+
+
+@pytest.mark.parametrize("action", ["initial", "refresh", "video", "audio"])
+async def test_saved_cookies_auto_used_by_all_media_save_paths(
+    video_info: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    saved = None
+    if action != "initial":
+        saved = await lib.save_source(URL, include_chapters=False)
+    path = import_youtube_cookies(raw="SID=fixture-cookie-secret")
+    original_extract = YoutubeDL.extract_info
+    cookie_files = []
+
+    def extract(downloader: YoutubeDL, url: str, download: bool = True) -> Any:
+        cookie_files.append(downloader.params.get("cookiefile"))
+        return original_extract(downloader, url, download)
+
+    monkeypatch.setattr(YoutubeDL, "extract_info", extract)
+    video_info["description"] = "Updated."
+    result = await lib.save_source(
+        saved.item_id if saved else URL,
+        include_chapters=False,
+        refresh=action == "refresh",
+        keep_video=action == "video",
+        keep_audio=action == "audio",
+    )
+    assert cookie_files == [str(path)]
+    metadata = LibraryStore(open_backend()).read_item(result.item_id)[1]
+    assert metadata.extra["auth_mode"] == "saved_cookies"
+    assert "fixture-cookie-secret" not in metadata.model_dump_json()
+
+
+@pytest.mark.parametrize("initial_kind", ["md", "html"])
+async def test_real_media_pipeline_upgrades_note_with_identical_transcript_body(
+    video_info: dict,
+    tmp_path: Path,
+    initial_kind: str,
+) -> None:
+    video_info["thumbnails"] = []
+    video_info["thumbnail"] = None
+    expected = youtube.acquire_media(URL, include_chapters=False)
+    capture = tmp_path / ("import." + initial_kind)
+    capture.write_text(
+        expected.body if initial_kind == "md" else "<article><h1>Imported transcript</h1><p>Caller text.</p></article>"
+    )
+    saved = await lib.save_source(URL, from_file=capture)
+    assert saved.source_type == "note"
+    assert any("plain note" in warning for warning in saved.warnings)
+    store = LibraryStore(open_backend())
+    old = store.read_item(saved.item_id)
+    result = await lib.save_source(URL, refresh=True, include_chapters=False)
+    front, metadata, body = store.read_item(saved.item_id)
+    assert result.status == "refreshed"
+    assert result.item_id == saved.item_id
+    assert front.source_type == "video"
+    assert front.transcript_source == "manual"
+    assert front.video_id == "fixture123"
+    assert len(metadata.history) == 1
+    if initial_kind == "md":
+        assert old[1].content_hash == metadata.content_hash
+        assert old[2] == body
+
+
+@pytest.mark.parametrize(
+    ("transport", "explicit", "expected_mode"),
+    [
+        ("direct", False, "anonymous"),
+        ("direct", True, "cookies_file"),
+        ("auto", True, "cookies_file"),
+    ],
+)
+async def test_media_save_explicit_cookie_and_anonymous_overrides(
+    video_info: dict,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    transport: str,
+    explicit: bool,
+    expected_mode: str,
+) -> None:
+    saved = import_youtube_cookies(raw="SID=saved-secret")
+    selected = tmp_path / "explicit.txt"
+    selected.write_bytes(saved.read_bytes())
+    original = YoutubeDL.extract_info
+    seen = []
+
+    def extract(downloader: YoutubeDL, url: str, download: bool = True) -> Any:
+        seen.append(downloader.params.get("cookiefile"))
+        return original(downloader, url, download)
+
+    monkeypatch.setattr(YoutubeDL, "extract_info", extract)
+    result = await lib.save_source(
+        URL, transport=transport, cookies_file=selected if explicit else None, include_chapters=False
+    )
+    assert seen == [str(selected) if explicit else None]
+    assert LibraryStore(open_backend()).read_item(result.item_id)[1].extra["auth_mode"] == expected_mode
+
+
+async def test_signed_media_source_query_never_enters_generated_metadata(video_info: dict) -> None:
+    url = "https://media.example.test/source.mp4?signature=fixture-signed-secret#private"
+    result = await lib.save_source(url, include_chapters=False)
+    front, metadata, body = LibraryStore(open_backend()).read_item(result.item_id)
+    assert front.source == "https://media.example.test/source.mp4"
+    assert "fixture-signed-secret" not in front.model_dump_json() + metadata.model_dump_json() + body
+    assert metadata.extra["moment_link_template"] == "https://media.example.test/source.mp4#t={seconds}"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\tinvalid\tSID\tfixture-private-cookie\n",
+        "# Netscape HTTP Cookie File\n.youtube.com\tFALSE\t/\tTRUE\t0\tSID\tfixture-private-cookie\n",
+        "cookie: SID=fixture-private-cookie\n",
+    ],
+)
+def test_malformed_explicit_cookie_file_never_triggers_ytdlp_secret_warning(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    raw: str,
+) -> None:
+    path = tmp_path / "cookies.txt"
+    path.write_text(raw)
+    with pytest.raises(KeepError) as failure:
+        youtube.resolve_media(URL, path, "cookies_file")
+    assert failure.value.code == "cookies-invalid"
+    assert "fixture-private-cookie" not in str(failure.value)
+    assert capsys.readouterr() == ("", "")
+
+
+def test_networking_http_error_headers_and_download_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from yt_dlp.networking.common import Response
+    from yt_dlp.networking.exceptions import HTTPError as YtdlpHTTPError
+
+    def fail(downloader: YoutubeDL, url: str, download: bool = True) -> Any:
+        raise YtdlpHTTPError(Response(BytesIO(), URL, {"Retry-After": "12"}, status=429))
+
+    monkeypatch.setattr(YoutubeDL, "extract_info", fail)
+    with pytest.raises(KeepError) as failure:
+        youtube.download_media_file(URL, False, tmp_path, auth_mode="env_cookies")
+    assert failure.value.details == {
+        "stage": "download",
+        "http_status": 429,
+        "retry_after_seconds": 12,
+        "retryable": True,
+        "auth_mode": "env_cookies",
+    }

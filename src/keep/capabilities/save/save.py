@@ -11,6 +11,7 @@ from keep.acquisition.web import AcquiredContent, fetch_web
 from keep.index.cache import IndexCache
 from keep.intelligence.interface import Intelligence
 from keep.media import youtube
+from keep.media.cookies import resolve_media_cookies
 from keep.schemas import (
     AgentProvider,
     ImageFormat,
@@ -55,6 +56,7 @@ async def save_source(
     model: str | None = None,
     reasoning_effort: ReasoningEffort | None = None,
     intelligence: Intelligence | None = None,
+    transcript_file: str | Path | None = None,
 ) -> SaveResult:
     from keep import lib
 
@@ -85,9 +87,22 @@ async def save_source(
         or remote_target
         or (local.resolve().as_uri() if local else f"capture:sha256:{hashlib.sha256(raw_capture).hexdigest()}")
     )
+    if youtube.is_media_url(source_url) and not youtube.is_youtube_url(source_url):
+        source_url = youtube._redact_url(source_url)
+    if transcript_file is not None and (
+        from_file is not None
+        or capture is not None
+        or local is not None
+        or not youtube.is_media_url(remote_target or "")
+    ):
+        raise KeepError(
+            "transcript-file-invalid",
+            "--transcript-file requires a media URL and cannot be combined with --from-file or capture.",
+            "Pass keep save <media-url> --transcript-file PATH for a structured video record.",
+        )
     canonical = canonicalize_url(source_url)
     existing = index.find_by_canonical_url(canonical)
-    if existing and (not refresh or keep_video or keep_audio):
+    if existing and not refresh:
         front, metadata, body = store.read_item(existing)
         if keep_video or keep_audio:
             if front.source_type not in ("video", "podcast"):
@@ -98,15 +113,24 @@ async def save_source(
             requested_audio = keep_audio and not any(
                 asset.role == "audio" and asset.status == "saved" for asset in metadata.assets
             )
-            assets, records, media_file = youtube.media_assets(
-                front.source, requested_video, requested_audio, cookies_file
-            )
+            ephemeral = None
+            try:
+                effective, auth_mode, ephemeral = resolve_media_cookies(
+                    front.source, cookies_file, transport, library_root=store.backend.resolve_local_path("")
+                )
+                assets, records, media_file = youtube.media_assets(
+                    front.source, requested_video, requested_audio, effective, auth_mode
+                )
+            finally:
+                if ephemeral is not None:
+                    ephemeral.unlink(missing_ok=True)
             for path, data in assets.items():
                 store.backend.write_bytes_atomic(f"items/{front.id}/{path}", data)
             if records:
                 front.media_file = media_file if requested_video or not front.media_file else front.media_file
                 metadata.assets.extend(records)
                 metadata.extra["media_file"] = front.media_file
+                metadata.extra["auth_mode"] = auth_mode
                 metadata.updated_at = now_iso()
                 store.write_item_update(front, metadata, body)
                 index.sync(store)
@@ -136,18 +160,30 @@ async def save_source(
             ):
                 source_url = content.source
                 canonical = canonicalize_url(source_url)
+            if youtube.is_media_url(source_url):
+                content.source_type = "note"
         elif target is not None:
             if youtube.is_media_url(str(target)):
-                content = youtube.acquire_media(
-                    str(target),
-                    image_format=image_format,
-                    chapter_offset=chapter_offset,
-                    include_chapters=include_chapters,
-                    keep_video=keep_video,
-                    keep_audio=keep_audio,
-                    cookies_file=cookies_file,
-                    languages=languages,
-                )
+                ephemeral = None
+                try:
+                    effective, auth_mode, ephemeral = resolve_media_cookies(
+                        str(target), cookies_file, transport, library_root=store.backend.resolve_local_path("")
+                    )
+                    content = youtube.acquire_media(
+                        str(target),
+                        image_format=image_format,
+                        chapter_offset=chapter_offset,
+                        include_chapters=include_chapters,
+                        keep_video=keep_video,
+                        keep_audio=keep_audio,
+                        cookies_file=effective,
+                        languages=languages,
+                        auth_mode=auth_mode,
+                        transcript_file=transcript_file,
+                    )
+                finally:
+                    if ephemeral is not None:
+                        ephemeral.unlink(missing_ok=True)
             else:
                 if transport in ("auto", "direct"):
                     try:
@@ -229,6 +265,15 @@ async def save_source(
         if isinstance(content, youtube.MediaContent):
             result.warnings.extend(content.warnings)
         index.sync(store)
+    if (
+        (from_file is not None or capture is not None)
+        and youtube.is_media_url(source_url)
+        and result.source_type == "note"
+    ):
+        result.warnings.append(
+            "Saved caller-supplied capture as a plain note without structured video metadata, source.vtt, or keyframes. "
+            "Pass --transcript-file with the media URL for a full video record, or run keep save <url> --refresh later to upgrade."
+        )
     if enrich:
         try:
             await lib.enrich_item(

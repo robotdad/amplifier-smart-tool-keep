@@ -30,6 +30,31 @@ priority order. Missing captions produce an explicit warning, never a forced
 media download. New chapter frames use ffmpeg targeted seeking or an available
 storyboard fallback, recording extraction method and resolution.
 
+`--transcript-file PATH` with a media URL skips remote caption fetching but still
+captures video metadata, title card and chapters. Genuine WebVTT saves source.vtt;
+plain timed text/Markdown stays verbatim, with captions_vtt=null. Both record
+transcript_source=supplied, format and SHA-256 provenance. This option cannot combine
+with --from-file or capture, or a non-media URL. --from-file with a YouTube URL saves
+a plain note and warns; `keep save URL --refresh` upgrades it to video even when the
+body is identical, preserving item_id, prior snapshot, enrichment and saved moments.
+
+Media errors expose safe stage, HTTP status, actual Retry-After (when supplied),
+retryability and auth mode in KeepError.details and CLI stderr. Caption-track fetch
+failures abort without touching saved items, unlike genuinely absent tracks.
+HTTP 429 gets at most two retries, with exponential/server-directed waits capped at
+10 seconds each. No authentication failure is retried anonymously.
+
+For YouTube, auto uses saved `keep auth youtube --import-cookies` cookies first,
+then KEEP_YOUTUBE_COOKIES_FILE; --cookies-file overrides and --transport direct
+explicitly requests anonymous access. Import a DevTools Cookie header, Copy as cURL
+or Netscape file; use an incognito window and close without logging out to avoid
+rotation. --clear-cookies removes saved cookies. See `keep auth --help`.
+Alternatively sign in via `keep auth https://www.youtube.com`, then select
+--transport browser-profile (ephemeral 0600 cookie export, always deleted).
+Expired/rejected cookies fail loudly, with re-import/sign-in steps. Live browser-bridge
+cannot acquire yt-dlp media. Keep never scrapes OS-locked cookie databases such as
+Windows Edge/Chrome; imports and Keep's own profile avoid bypassing OS protections.
+
 Pass an existing item's URL or ITEM_ID with --keep-video or --keep-audio to add
 a local media copy without replacing tags, summary, related links, moments or
 history. Downloads live in assets/media/ and are reused for later offline frames.

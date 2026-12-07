@@ -4,6 +4,9 @@ The CLI is a thin wrapper over the [library](01-library.md): one command per cap
 What each argument means and what a capability returns or raises is documented there. This page covers only what the CLI adds: the invocation shape, and what reaches stdout, stderr, and the exit code.
 
 Results go to stdout and diagnostics to stderr. A failure the library can name prints its message and remedy to stderr and exits 1; a bad invocation exits 2.
+Media failures append a secret-safe diagnostic tag with stage, HTTP status, actual
+Retry-After seconds when supplied, retryability and auth mode. Cookies and signed
+media/caption query strings are never printed.
 
 `keep --version` (or `-V`) prints the distribution name and its installed version.
 
@@ -53,6 +56,7 @@ keep save [TARGET] [--from-file <path>] [--source <url>] [--title <text>]
           [--format jpg|png] [--chapter-offset <seconds>] [--no-chapters]
           [--keep-video] [--keep-audio] [--cookies-file <path>] [--language <code>]
           [--transport auto|direct|browser-bridge|browser-profile]
+          [--transcript-file <path>]
           [--agent-provider amplifier-agent] [--model PROVIDER/MODEL] [--reasoning-effort low|medium|high|xhigh|max]
 ```
 
@@ -60,6 +64,16 @@ Awaits `lib.save_source()`. An enrichment skip is a documented successful save
 (exit 0) with an explicit structured reason and stderr diagnostic.
 TARGET may be an existing item ID when adding a requested local media copy.
 Warnings, including missing captions, are also printed to stderr.
+`--transcript-file PATH` with a media URL saves a full video record from caller text,
+including metadata/title card/chapters, without remote caption fetching. Genuine
+WebVTT retains source.vtt; plain timed text/Markdown stays verbatim, with
+transcript_source=supplied and captions_vtt=null. Combining with --from-file/capture
+or a non-media URL fails. In contrast --from-file with YouTube saves a plain note
+and warns. `keep save URL --refresh` upgrades it to video while preserving identity,
+history, enrichment and saved moments, even when the body text is unchanged.
+Caption fetch failures fail non-zero without overwriting existing items. HTTP 429
+gets at most two resource retries with server-directed/exponential waits capped at
+10 seconds each; genuinely absent caption tracks only warn.
 
 ## keep frames
 
@@ -134,6 +148,30 @@ with `--json`. Each supports `-V` and `--version` in addition to the help split.
 `keep auth [status|SITE_URL] [--site URL] [--json]` calls lib.auth_status or auth_site.
 Sign in directly in the headed window, then close the Chromium window to finish.
 No terminal/display fails with bridge/capture alternatives.
+
+```bash
+keep auth youtube --import-cookies
+keep auth youtube --import-cookies --from-file /private/cookies.txt
+keep auth youtube --clear-cookies
+keep auth https://www.youtube.com
+keep save "https://www.youtube.com/watch?v=VIDEO_ID" --transport browser-profile
+```
+
+Import reads stdin to EOF unless --from-file is supplied, accepting a DevTools
+`cookie:` header, Copy as cURL, raw pairs or Netscape cookies.txt. Interactive stdin
+prints instructions to stderr; empty piped input fails immediately. From DevTools >
+Network, reload YouTube and copy the document request's Cookie header. Prefer an
+incognito/private window; close it WITHOUT logging out after export to avoid rotation.
+Saved cookies stay in per-user state outside the library with 0600 permissions.
+Status/clear/import print AuthStatus including youtube_cookies_path/youtube_cookies_saved,
+never values. Keep does not scrape OS-locked daily browser cookie databases such as
+Windows Edge/Chrome; explicit imports and Keep's own profile avoid bypassing OS protections.
+
+Save auto-uses saved YouTube cookies (then KEEP_YOUTUBE_COOKIES_FILE); --cookies-file
+overrides. Expired/rejected cookies fail loudly without an anonymous downgrade.
+--transport direct explicitly requests anonymous access. --transport browser-profile
+requires Keep's signed-in Chromium profile and uses an ephemeral 0600 export deleted
+after acquisition. browser-bridge is not a yt-dlp media transport.
 
 ## Model-backed commands
 

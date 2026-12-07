@@ -143,6 +143,25 @@ def _errors[**P](function: Callable[P, None]) -> Callable[P, None]:
             function(*args, **kwargs)
         except KeepError as error:
             typer.echo(str(error), err=True)
+            if error.details:
+                tags = []
+                for key in ("stage", "http_status", "retry_after_seconds", "retryable", "auth_mode"):
+                    value = error.details.get(key)
+                    if (
+                        (key == "stage" and value in ("metadata", "captions", "thumbnail", "storyboard", "download"))
+                        or (
+                            key == "auth_mode"
+                            and value
+                            in ("anonymous", "cookies_file", "saved_cookies", "env_cookies", "browser_profile")
+                        )
+                        or (
+                            key in ("http_status", "retry_after_seconds", "retryable")
+                            and isinstance(value, (int, float, bool))
+                        )
+                    ):
+                        tags.append(f"{key}={value}")
+                if tags:
+                    typer.echo("[" + " ".join(tags) + "]", err=True)
             raise typer.Exit(1) from None
 
     return wrapped
@@ -222,6 +241,7 @@ def save_command(
     library: LibraryOption = None,
     refresh: bool = False,
     from_file: Annotated[Path | None, typer.Option("--from-file")] = None,
+    transcript_file: Annotated[Path | None, typer.Option("--transcript-file")] = None,
     source: str | None = None,
     title: str | None = None,
     author: str | None = None,
@@ -246,6 +266,7 @@ def save_command(
             library=library,
             refresh=refresh,
             from_file=from_file,
+            transcript_file=transcript_file,
             source=source,
             title=title,
             author=author,
@@ -442,9 +463,47 @@ def auth_command(
     site_or_status: Annotated[str, typer.Argument()] = "status",
     site: str | None = None,
     json: JsonOption = False,
+    import_cookies: Annotated[bool, typer.Option("--import-cookies")] = False,
+    clear_cookies: Annotated[bool, typer.Option("--clear-cookies")] = False,
+    from_file: Annotated[Path | None, typer.Option("--from-file")] = None,
 ) -> None:
     """Inspect browser readiness or sign in directly. Deterministic."""
-    _emit(lib.auth_status(site) if site_or_status == "status" else lib.auth_site(site_or_status), json)
+    if import_cookies or clear_cookies or from_file is not None or site_or_status == "youtube":
+        if (
+            site_or_status != "youtube"
+            or import_cookies == clear_cookies
+            or (from_file is not None and not import_cookies)
+        ):
+            raise KeepError(
+                "auth-action-invalid",
+                "Invalid YouTube cookie action.",
+                "Use keep auth youtube --import-cookies [--from-file PATH] or --clear-cookies.",
+            )
+        if clear_cookies:
+            result = lib.clear_youtube_cookies()
+        elif from_file is not None:
+            result = lib.import_youtube_cookies(from_file=from_file)
+        else:
+            if sys.stdin.isatty():
+                typer.echo(
+                    "In a signed-in YouTube incognito/private window, open DevTools > Network, reload, "
+                    "select the document request and copy its cookie: request header or Copy as cURL. "
+                    "Close the window without logging out to avoid cookie rotation. "
+                    "Paste here, then end input with Ctrl-D (Ctrl-Z then Enter on Windows).",
+                    err=True,
+                )
+            try:
+                raw = sys.stdin.read()
+            except (OSError, UnicodeError):
+                raise KeepError(
+                    "cookies-invalid",
+                    "Cannot read cookie input from stdin.",
+                    "Pipe a cookie header or pass --from-file PATH.",
+                ) from None
+            result = lib.import_youtube_cookies(raw=raw)
+    else:
+        result = lib.auth_status(site) if site_or_status == "status" else lib.auth_site(site_or_status)
+    _emit(result, json)
 
 
 @app.command("enrich")

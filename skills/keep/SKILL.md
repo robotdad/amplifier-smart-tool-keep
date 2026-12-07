@@ -47,6 +47,21 @@ For smart discovery, enrichment, grounded recall or pixel-verified moments read
 find-frames also requires ffmpeg and vision support. Playwright is optional for
 standalone browser sessions; YOUTUBE_API_KEY is optional for rich YouTube search.
 
+For authenticated YouTube saves, use `keep auth youtube --import-cookies`
+(stdin DevTools Cookie header, Copy as cURL, or `--from-file` Netscape export).
+Export from incognito/private browsing, then close without logging out to avoid
+cookie rotation. `--clear-cookies` removes the saved per-user 0600 export.
+Save uses it automatically; rejected/expired cookies fail loudly without anonymous
+downgrade. `--cookies-file` overrides; `--transport direct` explicitly goes anonymous.
+Alternatively `keep auth https://www.youtube.com` then save with
+`--transport browser-profile` uses a temporary export of Keep's own Chromium profile.
+Keep does not scrape OS-locked Windows Edge/Chrome cookie databases or bypass locks.
+Use `save URL --transcript-file PATH` for a full video record from supplied text
+(source.vtt only for genuine WebVTT); --from-file with YouTube instead warns and saves
+a plain note. `save URL --refresh` upgrades that note, preserving identity, history,
+enrichment and moments. Media failures include secret-safe structured stage/status,
+Retry-After, retryability and auth-mode diagnostics; 429 retries are bounded.
+
 ## Keep it current
 
 Keep the tool up to date for the user by default if the permission mode allows it using `uv tool upgrade keep`.

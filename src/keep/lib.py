@@ -109,6 +109,7 @@ async def save_source(
     model: str | None = None,
     reasoning_effort: ReasoningEffort | None = None,
     intelligence: Intelligence | None = None,
+    transcript_file: str | Path | None = None,
 ) -> SaveResult:
     """Save a direct URL or caller capture without overwriting an existing source by default."""
     return await save.save_source(
@@ -135,6 +136,7 @@ async def save_source(
         model=model,
         reasoning_effort=reasoning_effort,
         intelligence=intelligence,
+        transcript_file=transcript_file,
     )
 
 
@@ -291,6 +293,16 @@ def auth_status(site: str | None = None) -> AuthStatus:
 def auth_site(site_url: str) -> AuthStatus:
     """Open a headed per-user Chromium session for direct sign-in."""
     return auth.auth_site(site_url)
+
+
+def import_youtube_cookies(raw: str | None = None, from_file: str | Path | None = None) -> AuthStatus:
+    """Import a user-supplied cookie header, cURL command or Netscape cookie file."""
+    return auth.import_youtube_cookies(raw, from_file)
+
+
+def clear_youtube_cookies() -> AuthStatus:
+    """Remove saved YouTube cookies without changing browser profiles or environment."""
+    return auth.clear_youtube_cookies()
 
 
 async def enrich_item(

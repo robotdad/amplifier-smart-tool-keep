@@ -3,8 +3,10 @@
 import asyncio
 import base64
 from importlib import util
+from io import StringIO
 import json
 from pathlib import Path
+import stat
 from types import SimpleNamespace
 from typing import Any
 
@@ -24,7 +26,8 @@ from keep.acquisition.browser import (
     acquire_browser,
     select_browser_transport,
 )
-from keep.cli import app
+from keep.cli import app, auth_command
+from keep.media import cookies, youtube
 from keep.schemas import KeepError
 from keep.storage.backend import open_backend
 from keep.storage.library import LibraryStore
@@ -434,3 +437,420 @@ async def test_direct_never_navigates_browser(web_server: HttpFixture, monkeypat
     with pytest.raises(KeepError) as error:
         await lib.save_source(web_server.url + "/article.html", transport="direct")
     assert error.value.code == "access-blocked"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "SID=fixture-secret; SECOND=value=with=equals",
+        "cookie: SID=fixture-secret; SECOND=value=with=equals",
+        "Cookie: SID=fixture-secret; SECOND=value=with=equals",
+        "curl 'https://www.youtube.com/watch?v=fixture' -H 'cookie: SID=fixture-secret; SECOND=value=with=equals'",
+        'curl "https://www.youtube.com/" -H "Cookie: SID=fixture-secret; SECOND=value=with=equals"',
+        "curl 'https://www.youtube.com/' -b 'SID=fixture-secret; SECOND=value=with=equals'",
+        "curl 'https://www.youtube.com/' --cookie 'SID=fixture-secret; SECOND=value=with=equals'",
+    ],
+)
+def test_parse_cookie_header_and_curl_shapes(raw: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cookies.time, "time", lambda: 1000)
+    result = cookies.parse_cookie_input(raw)
+    expiry = str(1000 + 10 * 365 * 24 * 3600)
+    assert result == (
+        "# Netscape HTTP Cookie File\n\n"
+        f".youtube.com\tTRUE\t/\tTRUE\t{expiry}\tSID\tfixture-secret\n"
+        f".youtube.com\tTRUE\t/\tTRUE\t{expiry}\tSECOND\tvalue=with=equals\n"
+    )
+
+
+def test_parse_netscape_preserves_valid_rows_and_httponly() -> None:
+    rows = (
+        ".youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tfixture-secret\n"
+        "#HttpOnly_.google.com\tTRUE\t/\tFALSE\t0\tAUTH\tvalue\n"
+        "www.youtube.com\tFALSE\t/\tTRUE\t0\tEMPTY\t\n"
+    )
+    assert cookies.parse_cookie_input("# Netscape HTTP Cookie File\n# discard comment\n\n" + rows) == (
+        "# Netscape HTTP Cookie File\n\n" + rows
+    )
+    assert cookies.parse_cookie_input(rows) == "# Netscape HTTP Cookie File\n\n" + rows
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "  \n",
+        "not cookies",
+        "cookie:",
+        "=secret",
+        "SID=value; invalid",
+        "curl 'https://www.youtube.com/?a=b'",
+        "curl -b 'unclosed",
+        "curl -b cookie-file.txt",
+        "# Netscape HTTP Cookie File\n# no rows",
+        ".youtube.com\tTRUE\t/\tTRUE\tbad\tSID\tsecret",
+        ".youtube.com\tINVALID\t/\tTRUE\t0\tSID\tsecret",
+        ".youtube.com\tTRUE\tnot-path\tTRUE\t0\tSID\tsecret",
+        ".youtube.com\tTRUE\t/\tTRUE\t0\tSID",
+        "SID=secret\ninjected:value",
+    ],
+)
+def test_invalid_cookie_input_is_loud_and_secret_safe(raw: str) -> None:
+    with pytest.raises(KeepError) as failure:
+        cookies.parse_cookie_input(raw)
+    assert failure.value.code == "cookies-invalid"
+    assert "secret" not in str(failure.value)
+
+
+def test_cookie_import_permissions_atomicity_and_library_guard(
+    hermetic: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = cookies.import_youtube_cookies(raw="SID=before")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    before = path.read_bytes()
+    original_replace = Path.replace
+
+    def fail(temporary: Path, destination: Path) -> Path:
+        assert destination == path
+        assert path.read_bytes() == before
+        assert stat.S_IMODE(temporary.stat().st_mode) == 0o600
+        raise OSError("fixture-private-cookie")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(KeepError) as failure:
+        cookies.import_youtube_cookies(raw="SID=after")
+    assert "fixture-private-cookie" not in str(failure.value)
+    assert path.read_bytes() == before
+    assert list(path.parents[0].iterdir()) == [path]
+    monkeypatch.setattr(Path, "replace", original_replace)
+    monkeypatch.setenv("KEEP_STATE_DIR", str(hermetic / "state"))
+    with pytest.raises(KeepError) as failure:
+        cookies.import_youtube_cookies(raw="SID=secret", library_root=hermetic)
+    assert failure.value.code == "cookies-inside-library"
+    assert not hermetic.exists()
+
+
+@pytest.mark.parametrize("from_file", [False, True])
+def test_auth_youtube_cli_import_status_and_clear(tmp_path: Path, from_file: bool) -> None:
+    runner = CliRunner()
+    source = tmp_path / "export.txt"
+    source.write_text("cookie: SID=fixture-secret")
+    arguments = ["auth", "youtube", "--import-cookies", "--json"]
+    if from_file:
+        arguments += ["--from-file", str(source)]
+    result = runner.invoke(app, arguments, input=None if from_file else "cookie: SID=fixture-secret\n")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    path = cookies.youtube_cookies_path()
+    assert payload["youtube_cookies_path"] == str(path)
+    assert payload["youtube_cookies_saved"]
+    assert payload["site_authenticated"] is None
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert "fixture-secret" not in result.output
+    status = runner.invoke(app, ["auth", "status", "--json"])
+    assert status.exit_code == 0, status.output
+    assert json.loads(status.stdout)["youtube_cookies_saved"]
+    assert "fixture-secret" not in status.output
+    cleared = runner.invoke(app, ["auth", "youtube", "--clear-cookies", "--json"])
+    assert cleared.exit_code == 0, cleared.output
+    assert not json.loads(cleared.stdout)["youtube_cookies_saved"]
+    assert not path.exists()
+    assert not cookies.clear_youtube_cookies()
+
+
+def test_auth_empty_stdin_fails_without_writing() -> None:
+    result = CliRunner().invoke(app, ["auth", "youtube", "--import-cookies"], input="")
+    assert result.exit_code == 1
+    assert "No valid cookie input" in result.stderr
+    assert not result.stdout
+    assert not cookies.youtube_cookies_path().exists()
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["youtube"],
+        ["youtube", "--import-cookies", "--clear-cookies"],
+        ["youtube", "--clear-cookies", "--from-file", "export.txt"],
+        ["status", "--import-cookies"],
+        ["youtube", "--from-file", "export.txt"],
+    ],
+)
+def test_auth_cookie_invalid_flag_combinations(arguments: list[str]) -> None:
+    result = CliRunner().invoke(app, ["auth", *arguments])
+    assert result.exit_code == 1
+    assert "Invalid YouTube cookie action" in result.stderr
+
+
+def test_cookie_resolution_precedence_direct_and_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hermetic: Path,
+) -> None:
+    url = "https://www.youtube.com/watch?v=fixture"
+    explicit = tmp_path / "explicit.txt"
+    explicit.write_text(cookies.parse_cookie_input("SID=explicit"))
+    environment = tmp_path / "environment.txt"
+    environment.write_text(cookies.parse_cookie_input("SID=environment"))
+    monkeypatch.setenv("KEEP_YOUTUBE_COOKIES_FILE", str(environment))
+    assert cookies.resolve_media_cookies(url) == (environment, "env_cookies", None)
+    saved = cookies.import_youtube_cookies(raw="SID=saved")
+    assert cookies.resolve_media_cookies(url) == (saved, "saved_cookies", None)
+    assert cookies.resolve_media_cookies(url, transport="direct") == (None, "anonymous", None)
+    for transport in ("auto", "direct", "browser-profile", "browser-bridge"):
+        assert cookies.resolve_media_cookies(url, explicit, transport) == (explicit, "cookies_file", None)
+    assert cookies.resolve_media_cookies("https://media.test/video.mp4") == (None, "anonymous", None)
+    with pytest.raises(KeepError) as failure:
+        cookies.resolve_media_cookies(url, tmp_path / "missing")
+    assert failure.value.code == "cookies-file-missing"
+    saved.unlink()
+    environment.unlink()
+    with pytest.raises(KeepError) as failure:
+        cookies.resolve_media_cookies(url)
+    assert failure.value.code == "cookies-file-missing"
+    monkeypatch.delenv("KEEP_YOUTUBE_COOKIES_FILE")
+    assert cookies.resolve_media_cookies(url) == (None, "anonymous", None)
+    monkeypatch.setenv("KEEP_STATE_DIR", str(hermetic / "state"))
+    unsafe = cookies.youtube_cookies_path()
+    unsafe.parents[0].mkdir(parents=True)
+    unsafe.write_text(cookies.parse_cookie_input("SID=unsafe"))
+    with pytest.raises(KeepError) as failure:
+        cookies.resolve_media_cookies(url, library_root=hermetic)
+    assert failure.value.code == "cookies-inside-library"
+
+
+@pytest.mark.parametrize("problem", ["missing-profile", "missing-playwright", "empty-cookies", "launch-failure"])
+def test_profile_media_resolution_never_downgrades_anonymously(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    problem: str,
+) -> None:
+    profile = tmp_path / "profile"
+    if problem != "missing-profile":
+        profile.mkdir()
+    monkeypatch.setattr(cookies.util, "find_spec", lambda name: None if problem == "missing-playwright" else object())
+
+    async def read(profile_dir: Path) -> list[dict[str, Any]]:
+        if problem == "launch-failure":
+            raise RuntimeError("fixture-cookie-secret")
+        return [{"name": "SID", "value": "secret", "domain": ".notyoutube.com"}]
+
+    monkeypatch.setattr(cookies, "_read_profile_cookies", read)
+    with pytest.raises(KeepError) as failure:
+        cookies.resolve_media_cookies(
+            "https://www.youtube.com/watch?v=fixture", transport="browser-profile", profile_dir=profile
+        )
+    assert failure.value.code == "media-auth-required"
+    assert "--import-cookies" in failure.value.remedy
+    assert "fixture-cookie-secret" not in str(failure.value)
+
+
+def test_profile_export_filters_cookie_domains_and_preserves_attributes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    monkeypatch.setattr(cookies.util, "find_spec", lambda name: object())
+
+    async def read(profile_dir: Path) -> list[dict[str, Any]]:
+        assert profile_dir == profile
+        return [
+            {
+                "name": "SID",
+                "value": "youtube-secret",
+                "domain": ".youtube.com",
+                "path": "/",
+                "expires": -1,
+                "httpOnly": True,
+                "secure": True,
+            },
+            {"name": "AUTH", "value": "google-secret", "domain": "accounts.google.com", "expires": 2000000000},
+            {"name": "OTHER", "value": "excluded", "domain": ".notyoutube.com"},
+        ]
+
+    monkeypatch.setattr(cookies, "_read_profile_cookies", read)
+    effective, mode, ephemeral = cookies.resolve_media_cookies(
+        "https://www.youtube.com/watch?v=fixture",
+        transport="browser-profile",
+        profile_dir=profile,
+    )
+    assert mode == "browser_profile"
+    assert ephemeral == effective
+    assert effective is not None
+    try:
+        assert stat.S_IMODE(effective.stat().st_mode) == 0o600
+        text = effective.read_text()
+        assert "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tyoutube-secret" in text
+        assert "accounts.google.com\tFALSE\t/\tFALSE\t2000000000\tAUTH\tgoogle-secret" in text
+        assert "excluded" not in text
+    finally:
+        effective.unlink()
+
+
+async def test_profile_reader_uses_headless_persistent_context_and_closes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    events = []
+
+    class Context:
+        async def cookies(self) -> list[dict]:
+            return [{"name": "SID", "value": "fixture", "domain": ".youtube.com"}]
+
+        async def close(self) -> None:
+            events.append("close")
+
+    class Runtime:
+        chromium: Any
+
+        def __init__(self) -> None:
+            self.chromium = self
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            events.append("stop")
+
+        async def launch_persistent_context(self, profile_dir: str, headless: bool) -> Context:
+            assert profile_dir == str(tmp_path)
+            assert headless
+            return Context()
+
+    monkeypatch.setattr(cookies, "import_module", lambda name: SimpleNamespace(async_playwright=Runtime))
+    result = await cookies._read_profile_cookies(tmp_path)
+    assert result[0]["name"] == "SID"
+    assert events == ["close", "stop"]
+
+
+@pytest.mark.parametrize("action", ["initial", "refresh", "video", "audio"])
+@pytest.mark.parametrize("failure", [False, True])
+async def test_media_profile_exports_always_deleted_in_save_finally(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+    failure: bool,
+) -> None:
+    lib.init_library()
+    url = "https://www.youtube.com/watch?v=fixture"
+    initial = youtube.MediaContent("## Transcript\n\nText.\n", "Fixture", url, "yt-dlp", source_type="video")
+    initial.video_fields = {"video_id": "fixture"}
+    monkeypatch.setattr(youtube, "acquire_media", lambda *args, **kwargs: initial)
+    saved = await lib.save_source(url) if action != "initial" else None
+    profile = cookies.profile_directory()
+    profile.mkdir(parents=True)
+    monkeypatch.setattr(cookies.util, "find_spec", lambda name: object())
+
+    async def read(profile_dir: Path) -> list[dict[str, Any]]:
+        return [{"name": "SID", "value": "fixture-secret", "domain": ".youtube.com"}]
+
+    monkeypatch.setattr(cookies, "_read_profile_cookies", read)
+    exported: list[Path] = []
+
+    def check(path: Path, auth_mode: str) -> None:
+        assert auth_mode == "browser_profile"
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        exported.append(path)
+        if failure:
+            raise youtube._classify_media_error(Exception("HTTP Error 403"), "captions", auth_mode)
+
+    def acquire(*args: Any, **kwargs: Any) -> youtube.MediaContent:
+        check(kwargs["cookies_file"], kwargs["auth_mode"])
+        return initial
+
+    def assets(url: str, video: bool, audio: bool, cookies_file: Path, auth_mode: str) -> tuple[dict, list, None]:
+        check(cookies_file, auth_mode)
+        return {}, [], None
+
+    monkeypatch.setattr(youtube, "acquire_media", acquire)
+    monkeypatch.setattr(youtube, "media_assets", assets)
+
+    async def save() -> None:
+        await lib.save_source(
+            saved.item_id if saved else url,
+            transport="browser-profile",
+            refresh=action == "refresh",
+            keep_video=action == "video",
+            keep_audio=action == "audio",
+        )
+
+    if failure:
+        with pytest.raises(KeepError) as error:
+            await save()
+        assert error.value.code == "media-auth-required"
+    else:
+        await save()
+    assert len(exported) == 1
+    assert not exported[0].exists()
+
+
+async def test_media_browser_bridge_fails_loudly_before_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    lib.init_library()
+    monkeypatch.setattr(youtube, "acquire_media", lambda *args, **kwargs: pytest.fail("No anonymous media fallback"))
+    with pytest.raises(KeepError) as failure:
+        await lib.save_source("https://www.youtube.com/watch?v=fixture", transport="browser-bridge")
+    assert failure.value.code == "media-transport-unsupported"
+    assert "--cookies-file" in failure.value.remedy
+    assert "--transport browser-profile" in failure.value.remedy
+
+
+def test_cookie_auth_tty_instructions_go_to_stderr_only(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class TtyInput(StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr(browser.sys, "stdin", TtyInput("SID=fixture-private-cookie"))
+    auth_command("youtube", import_cookies=True, json=True)
+    captured = capsys.readouterr()
+    assert "DevTools" in captured.err
+    assert "without logging out" in captured.err
+    assert "fixture-private-cookie" not in captured.err + captured.out
+    assert json.loads(captured.out)["youtube_cookies_saved"]
+
+
+def test_cookie_import_refuses_symlink_destination_into_library(hermetic: Path) -> None:
+    lib.init_library()
+    destination = cookies.youtube_cookies_path()
+    destination.parents[0].mkdir(parents=True)
+    destination.symlink_to(hermetic / "secret.txt")
+    with pytest.raises(KeepError) as failure:
+        cookies.import_youtube_cookies(raw="SID=fixture-private-cookie")
+    assert failure.value.code == "cookies-inside-library"
+    assert not (hermetic / "secret.txt").exists()
+
+
+def test_google_only_profile_is_not_youtube_auth_and_export_is_deleted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    monkeypatch.setattr(cookies.util, "find_spec", lambda name: object())
+
+    async def read(profile_dir: Path) -> list[dict[str, Any]]:
+        return [{"name": "AUTH", "value": "fixture-private-cookie", "domain": ".google.com"}]
+
+    monkeypatch.setattr(cookies, "_read_profile_cookies", read)
+    exported: list[Path] = []
+    original = cookies._write_secret
+
+    def write(text: str, directory: Path | None = None) -> Path:
+        path = original(text, tmp_path)
+        exported.append(path)
+        return path
+
+    monkeypatch.setattr(cookies, "_write_secret", write)
+    with pytest.raises(KeepError) as failure:
+        cookies.resolve_media_cookies(
+            "https://www.youtube.com/watch?v=fixture",
+            transport="browser-profile",
+            profile_dir=profile,
+        )
+    assert failure.value.code == "media-auth-required"
+    assert "No YouTube cookies" in str(failure.value)
+    assert len(exported) == 1
+    assert not exported[0].exists()

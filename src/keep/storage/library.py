@@ -208,7 +208,13 @@ class LibraryStore:
         prior = None
         if existing:
             old_front, old_meta, old_body = self.read_item(existing)
-            if not refresh or metadata.content_hash == old_meta.content_hash:
+            if not refresh or (
+                metadata.content_hash == old_meta.content_hash
+                and frontmatter.source_type == old_front.source_type
+                and frontmatter.video_id == old_front.video_id
+                and frontmatter.captions_vtt == old_front.captions_vtt
+                and frontmatter.transcript_source == old_front.transcript_source
+            ):
                 return self._save_result(old_front, old_meta, "unchanged" if refresh else "already_saved")
             frontmatter = frontmatter.model_copy(update={"id": existing})
             frontmatter = ItemFrontmatter.model_validate({**(old_front.model_extra or {}), **frontmatter.model_dump()})
@@ -221,7 +227,7 @@ class LibraryStore:
                 )
                 metadata.enrichment_history = old_meta.enrichment_history
             if not overwrite_media:
-                frontmatter.media_file = old_front.media_file
+                frontmatter.media_file = frontmatter.media_file or old_front.media_file
                 if frontmatter.media_file:
                     metadata.extra["media_file"] = frontmatter.media_file
                 replacing = set(assets or {})

@@ -27,6 +27,7 @@ def hermetic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "YOUTUBE_API_KEY",
+        "KEEP_YOUTUBE_COOKIES_FILE",
         "AMPLIFIER_BROWSER_BRIDGE_HUB_URL",
         "AMPLIFIER_BROWSER_BRIDGE_TOKEN",
         "KEEP_BROWSER_CDP_URL",

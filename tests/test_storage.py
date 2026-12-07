@@ -1,6 +1,7 @@
 """Storage boundary and multi-machine cache safety."""
 
 from contextlib import contextmanager
+import hashlib
 import json
 import ntpath
 from pathlib import Path
@@ -11,7 +12,8 @@ from keyring.errors import NoKeyringError
 import pytest
 
 from keep import lib
-from keep.schemas import KeepError, WatchRecord
+from keep.media import youtube
+from keep.schemas import AssetRecord, ChapterInfo, KeepError, WatchRecord
 from keep.storage import config, credentials
 from keep.storage.backend import LocalStorageBackend, SmbStorageBackend, open_backend
 from keep.storage.library import LibraryStore, canonicalize_url, slugify_item_id
@@ -373,3 +375,112 @@ async def test_init_set_default_persists_and_connects_second_machine(
     list_data = json.loads(listed.stdout)
     assert list_data["total"] == 1
     assert list_data["items"][0]["item_id"] == saved.item_id
+
+
+@pytest.mark.parametrize("identical_body", [False, True])
+async def test_note_to_video_refresh_preserves_identity_history_enrichment_and_media(
+    hermetic: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    identical_body: bool,
+) -> None:
+    lib.init_library()
+    url = "https://www.youtube.com/watch?v=fixture"
+    saved = await lib.save_source(url, capture="## Transcript\n\nOriginal text.\n", title="Imported note")
+    assert saved.source_type == "note"
+    assert any("plain note" in warning and "--refresh" in warning for warning in saved.warnings)
+    store = LibraryStore(open_backend())
+    front, metadata, body = store.read_item(saved.item_id)
+    front.summary = "Retained summary"
+    front.tags = ["optics"]
+    front.related = ["[[another-item]]"]
+    front.__pydantic_extra__ = {"custom_field": "retained"}
+    front.media_file = "assets/media/source.mp4"
+    metadata.enrichment_history = [{"action": "enriched", "model": "fixture/model"}]
+    moment = "assets/moments/00m02s.png"
+    metadata.assets = [
+        AssetRecord(local_path=moment, role="moment_frame", timestamp_seconds=2),
+        AssetRecord(local_path=front.media_file, role="video"),
+    ]
+    body += "\n## Saved Moments\n\n![Saved moment](assets/moments/00m02s.png)\n"
+    front.content_hash = metadata.content_hash = hashlib.sha256(body.encode()).hexdigest()
+    for asset in metadata.assets:
+        store.backend.write_bytes_atomic(f"items/{front.id}/{asset.local_path}", b"retained bytes")
+    store.write_item_update(front, metadata, body)
+    before_md = store.backend.read_bytes(store.markdown_path(front.id))
+    before_meta = store.backend.read_bytes(f"items/{front.id}/metadata.json")
+    new_body = body if identical_body else "## Transcript\n\nFull video transcript.\n"
+
+    def acquire(*args: object, **kwargs: object) -> youtube.MediaContent:
+        content = youtube.MediaContent(
+            new_body,
+            "Actual video title",
+            url,
+            "yt-dlp",
+            source_type="video",
+            author="Fixture Studio",
+            published="2026-12-01",
+        )
+        content.video_fields = {
+            "video_id": "fixture",
+            "channel_id": "UCfixture",
+            "duration_seconds": 20,
+            "captions_vtt": "source.vtt",
+            "transcript_source": "manual",
+            "moment_link_template": url + "&t={seconds}s",
+            "chapters_count": 1,
+        }
+        content.vtt = "WEBVTT\n\n00:00.000 --> 00:02.000\nFull video transcript.\n"
+        content.chapters = [ChapterInfo(index=1, title="Opening", start_time=0)]
+        content.media_metadata = {**content.video_fields, "auth_mode": kwargs["auth_mode"]}
+        return content
+
+    monkeypatch.setattr(youtube, "acquire_media", acquire)
+    refreshed = await lib.save_source(url, refresh=True)
+    assert refreshed.status == "refreshed"
+    assert refreshed.item_id == saved.item_id
+    current, current_meta, current_body = store.read_item(saved.item_id)
+    assert current.source_type == "video"
+    assert current.video_id == "fixture"
+    assert current.title == "Actual video title"
+    assert current.model_extra == {"custom_field": "retained"}
+    assert (current.summary, current.tags, current.related) == (front.summary, front.tags, front.related)
+    assert current_meta.enrichment_history == metadata.enrichment_history
+    assert current.media_file == front.media_file
+    assert current_meta.extra["media_file"] == front.media_file
+    assert "## Saved Moments" in current_body
+    assert current_body.count("## Saved Moments") == 1
+    assert "![Saved moment]" in current_body
+    assert current_meta.assets == metadata.assets
+    assert len(current_meta.history) == 1
+    entry = current_meta.history[0]
+    assert entry.snapshot_path == refreshed.prior_snapshot
+    assert store.backend.read_bytes(entry.snapshot_path) == before_md
+    assert store.backend.read_bytes(entry.metadata_path) == before_meta
+    assert (hermetic / "items" / saved.item_id / "source.vtt").is_file()
+    for asset in metadata.assets:
+        assert store.backend.read_bytes(f"items/{front.id}/{asset.local_path}") == b"retained bytes"
+    if identical_body:
+        assert metadata.content_hash == current_meta.content_hash
+    assert lib.search_library(url=url).hits[0].source_type == "video"
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"source_type": "video"},
+        {"video_id": "fixture"},
+        {"captions_vtt": "source.vtt"},
+        {"transcript_source": "supplied"},
+    ],
+)
+async def test_identical_hash_refresh_detects_structured_metadata_changes(update: dict) -> None:
+    lib.init_library()
+    saved = await lib.save_source(capture="# Note\n\nText.\n")
+    store = LibraryStore(open_backend())
+    front, metadata, body = store.read_item(saved.item_id)
+    result = store.save_item(front.model_copy(update=update), metadata, body, refresh=True)
+    assert result.status == "refreshed"
+    current = store.read_item(saved.item_id)
+    assert current[1].history
+    repeated = store.save_item(current[0], current[1], current[2], refresh=True)
+    assert repeated.status == "unchanged"

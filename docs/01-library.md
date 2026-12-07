@@ -3,7 +3,7 @@
 Every capability of Keep is reachable from `keep.lib`.
 All other surfaces, including the CLI, are thin wrappers over the library and add no capability of their own.
 
-A failure the library can name raises `KeepError` from `keep.schemas`, with a stable `code` to branch on, a `message`, and a `remedy`.
+A failure the library can name raises `KeepError` from `keep.schemas`, with a stable `code` to branch on, a `message`, a `remedy`, and optional `details` (empty dict by default).
 
 ## Deterministic capabilities
 
@@ -44,7 +44,8 @@ Individual checks distinguish configuration, reachability and unverified pairing
 source=None, title=None, author=None, capture=None, format=None, enrich=False,
 image_format="jpg", chapter_offset=0.0, include_chapters=True, keep_video=False,
 keep_audio=False, cookies_file=None, languages=None, transport="auto", pacer=None,
-agent_provider=None, model=None, reasoning_effort=None, intelligence=None) -> SaveResult`
+agent_provider=None, model=None, reasoning_effort=None, intelligence=None,
+transcript_file=None) -> SaveResult`
 saves a direct web URL or HTML/MHTML/PDF/Markdown/text capture. `capture` accepts raw
 bytes or text; `format` selects its format (default Markdown). Paths use `target`
 or `from_file`. `source` pairs a capture with a canonical URL; title/author override
@@ -68,7 +69,28 @@ Stream seeking never forces full-video storage; unavailable seeking can use
 storyboards with recorded provenance. Missing captions/assets produce warnings.
 keep_video/keep_audio opt into assets/media/ downloads. Either accepts an existing
 URL or item ID to add media without replacing enrichment, moments or history.
-cookies_file is an optional user-supplied Netscape cookies path.
+cookies_file is an optional user-supplied Netscape cookies path, taking precedence over
+transport. Auto uses saved per-user YouTube cookies, then KEEP_YOUTUBE_COOKIES_FILE,
+then anonymous access. transport="direct" explicitly goes anonymous unless cookies_file
+is passed. transport="browser-profile" requires an existing signed-in Keep profile,
+exporting its cookies to an ephemeral 0600 file deleted in finally, including on failure.
+browser-bridge is explicitly unsupported for yt-dlp media. Rejected/expired cookies fail
+loudly without anonymous fallback, including refresh and retroactive media downloads.
+
+transcript_file accepts a UTF-8 path with a media URL, not from_file/capture or a non-media
+URL. It resolves video metadata, title card and chapters but skips remote captions.
+Genuine WebVTT stores source.vtt and clean prose; other text stays verbatim in Transcript,
+with captions_vtt=None. Both set transcript_source="supplied" and record format and SHA-256
+in metadata.extra. A from_file/capture import paired with YouTube instead warns that it is
+a plain note. refresh=True upgrades it to video, even with identical body text, retaining
+item_id, archived Markdown/provenance, extra frontmatter, enrichment and media/moments.
+
+Absent tracks warn; a failed existing caption fetch aborts without modifying a saved item.
+Media KeepError.details carries stage (metadata/captions/thumbnail/storyboard/download),
+http_status, retry_after_seconds (only from an actual Retry-After response header),
+retryable and auth_mode, never cookies or signed query URLs. Resource HTTP 429 retries
+are bounded to two by default, waiting server Retry-After or exponential backoff, capped
+at 10 seconds per wait. Authentication failures are not retried.
 
 ### frames
 
@@ -145,6 +167,18 @@ profile existence and optional Playwright installation, not authenticated member
 `auth_site(site_url) -> AuthStatus` opens headed Chromium for direct user sign-in.
 Non-interactive/no-display use fails with live bridge/capture alternatives. The profile
 is KEEP_STATE_DIR/browser-profile (platform user state by default), never the library.
+
+`import_youtube_cookies(raw=None, from_file=None) -> AuthStatus` accepts exactly one
+input: a DevTools cookie: request header, full Copy as cURL, raw pairs, or Netscape
+cookies.txt path. It atomically writes KEEP_STATE_DIR/cookies/youtube.txt with 0600
+permissions and refuses placement inside a library. `clear_youtube_cookies() -> AuthStatus`
+removes that export. AuthStatus includes youtube_cookies_path/youtube_cookies_saved;
+existence is not proof of valid authentication. The CLI entry is
+`keep auth youtube --import-cookies [--from-file PATH]` (stdin otherwise).
+Export from a signed-in incognito/private window and close without logging out to avoid
+YouTube cookie rotation. Alternatively `keep auth https://www.youtube.com` signs into
+Keep's own profile for transport="browser-profile". Keep does not scrape OS-locked
+browser cookie databases (such as Windows Edge/Chrome) or bypass their protections.
 
 ## Model-backed capabilities
 

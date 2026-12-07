@@ -100,6 +100,32 @@ Browser profiles stay in per-user state, outside the library. Collection is sequ
 with randomized 2-4 second pacing; fetch exposes delay overrides and explicit caps.
 YOUTUBE_API_KEY is optional for richer YouTube searches.
 
+For authenticated YouTube capture, run `keep auth youtube --import-cookies` and paste a
+DevTools `cookie:` request header or full Copy as cURL; `--from-file /private/cookies.txt`
+also accepts Netscape exports. In DevTools > Network, reload YouTube and copy the
+document request's Cookie header. Prefer a signed-in incognito/private window, then
+close it WITHOUT logging out to avoid immediate cookie rotation. Cookies are stored
+with 0600 permissions in per-user state, never in the library; remove them with
+`keep auth youtube --clear-cookies`. Keep does not scrape OS-locked browser cookie
+databases such as Windows Edge/Chrome or bypass OS protections.
+
+`keep save <youtube-url>` uses saved cookies automatically; `--cookies-file` overrides
+and `--transport direct` explicitly requests anonymous access. Rejected/expired
+cookies fail loudly, never silently falling back to anonymous. Alternatively run
+`keep auth https://www.youtube.com`, then save with `--transport browser-profile`;
+Keep exports its own signed-in Chromium cookies to a temporary 0600 file and deletes it
+after acquisition. A live browser bridge cannot serve yt-dlp media requests.
+
+Already have a complete transcript? `keep save <media-url> --transcript-file PATH`
+still captures video metadata, title card and chapters, skipping remote captions.
+Plain timed text/Markdown stays verbatim with honest supplied provenance; only genuine
+WebVTT creates source.vtt. In contrast --from-file with YouTube saves a plain note and
+warns. `keep save <url> --refresh` upgrades that note to video even with unchanged
+body text, preserving item identity, archived snapshot, enrichment and saved moments.
+Media failures expose secret-safe stage/status, actual Retry-After, retryability and
+auth-mode diagnostics. Caption-fetch failures never overwrite saved items; resource
+HTTP 429 retries are bounded to two with waits capped at 10 seconds each.
+
 ```bash
 keep save https://example.org/article --enrich
 keep fetch --site https://example.org --query lighting --dry-run
