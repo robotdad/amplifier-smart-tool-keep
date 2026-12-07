@@ -29,10 +29,10 @@ Relies on: `docs/00-vision.md` and the Amplifier Smart Tools Specification.
                      optional tools (yt-dlp, ffmpeg, Playwright, browser-bridge,
                      YOUTUBE_API_KEY), and AI provider status.
    - init            Initialize a fresh library (local path, mounted network share, or
-                     authenticated remote URI such as smb:// or sftp://) and write its
-                     root sentinel marker.
+                     authenticated SMB URI such as smb://) and write its root
+                     identity marker.
    - storage         Configure, test, and authenticate remote/NAS library locations
-                     (OS keyring / SSH agent; never stores secrets in the library).
+                     (OS keyring or headless env vars; never stores secrets in the library).
    - save            Collect and normalize a URL, feed entry, media URL, or caller-supplied
                      capture (HTML/MHTML/PDF/Markdown) with local images and deduplication.
    - frames          Extract video frames for a saved media item at explicit timestamps,
@@ -71,9 +71,9 @@ Relies on: `docs/00-vision.md` and the Amplifier Smart Tools Specification.
    - **No silent fallback on dedicated smart verbs:** Calling `enrich`, `fetch`, `find`, or `find-frames` with no provider configured exits non-zero with exact setup steps; it never silently degrades to deterministic output.
 
 5. **Library resolution, state isolation, and non-interactive safety.**
-   - Target library location (local path or storage URI such as `smb://...` or `sftp://...`) resolves in order: explicit `--library` / function argument, then `KEEP_LIBRARY` environment variable, then platform user config default. Keep never writes inside its installed package directory and never scatters files in an unrequested working directory.
+   - Target library location (local path or SMB storage URI such as `smb://...`) resolves in order: explicit `--library` / function argument, then `KEEP_LIBRARY` environment variable, then platform user config default. Keep never writes inside its installed package directory and never scatters files in an unrequested working directory.
    - Per-machine runtime state (local SQLite index cache, standalone browser profile, site session cookies, and storage credential references) lives in platform per-user config/cache/keyring directories, strictly outside the shared library.
-   - Invoked with stdin closed, every capability except explicit interactive `auth <site>` and interactive `storage auth` completes or fails loudly; interactive auth commands themselves fail loudly with clear non-interactive alternatives (env vars, SSH agent, or live browser-bridge) when no interactive terminal or display is present.
+   - Invoked with stdin closed, every capability except explicit interactive `auth <site>` and interactive `storage auth` completes or fails loudly; interactive auth commands themselves fail loudly with clear non-interactive alternatives (env vars or live browser-bridge) when no interactive terminal or display is present.
 
 ## Check
 
