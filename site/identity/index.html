@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Keep - Logo Options</title>
+  <style>
+    :root {
+      --bg: #f3f0e8;
+      --ink: #181a16;
+      --muted: #5b5e54;
+      --card: #fbf9f4;
+      --border: #dcd7cb;
+      --tile: #12161c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 36px 28px 56px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header { margin-bottom: 28px; }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+    .sub { margin: 0; color: var(--muted); font-size: 15px; max-width: 72ch; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .card-head h2 { margin: 0; font-size: 19px; }
+    .tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #ece7db;
+      color: var(--ink);
+    }
+    .desc { margin: 0; color: var(--muted); font-size: 14px; }
+    .showcase {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .tile {
+      background: var(--tile);
+      border-radius: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+    }
+    .tile.hero { width: 128px; height: 128px; border-radius: 22px; }
+    .tile.md { width: 64px; height: 64px; border-radius: 13px; }
+    .tile.sm { width: 32px; height: 32px; border-radius: 7px; }
+    .tile.xs { width: 18px; height: 18px; border-radius: 4px; }
+    .sizes {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .size-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .size-label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .lockup {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+    }
+    .lockup-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .wordmark {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .promise-chip {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      color: #181a16;
+    }
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 1px solid rgba(0,0,0,0.18);
+      display: inline-block;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Keep &mdash; Logo Identity Options</h1>
+      <p class="sub">
+        All four marks follow the Amplifier Smart Tools family grammar: crisp light linework on a
+        <code>#12161c</code> dark ink tile (64x64 grid) with one signature pastel/warm accent fill
+        that also tints the tool's GitHub Pages site. Shown at hero (128px), nav (64px), list (32px),
+        and favicon (18px) sizes.
+      </p>
+    </header>
+
+    <div class="grid">
+      <!-- Option 1: Pile -->
+      <article class="card">
+        <div class="card-head">
+          <h2>1. The Keep Pile</h2>
+          <span class="tag">logo-pile.svg</span>
+        </div>
+        <p class="desc">
+          Three isometric stacked folios (articles, transcripts, keyframes) crowned by a gleaming warm-gold
+          spark. Directly evokes a personal pile of keepers and "my precious".
+        </p>
+        <div class="showcase">
+          <div class="tile hero">
+            <svg width="92" height="92" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+              <g fill="none" stroke="#eef2f6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 43L32 53L52 43"/>
+                <path d="M12 34L32 44L52 34"/>
+                <path d="M12 25L32 35L52 25L32 15Z"/>
+              </g>
+              <path d="M32 6L34.7 13.3L42 16L34.7 18.7L32 26L29.3 18.7L22 16L29.3 13.3Z" fill="#e8c27b"/>
+            </svg>
+          </div>
+          <div class="sizes">
+            <div class="size-row">
+              <div class="tile md">
+                <svg width="46" height="46" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <g fill="none" stroke="#eef2f6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 43L32 53L52 43"/><path d="M12 34L32 44L52 34"/><path d="M12 25L32 35L52 25L32 15Z"/>
+                  </g>
+                  <path d="M32 6L34.7 13.3L42 16L34.7 18.7L32 26L29.3 18.7L22 16L29.3 13.3Z" fill="#e8c27b"/>
+                </svg>
+              </div>
+              <div class="tile sm">
+                <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <g fill="none" stroke="#eef2f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 43L32 53L52 43"/><path d="M12 34L32 44L52 34"/><path d="M12 25L32 35L52 25L32 15Z"/>
+                  </g>
+                  <path d="M32 6L34.7 13.3L42 16L34.7 18.7L32 26L29.3 18.7L22 16L29.3 13.3Z" fill="#e8c27b"/>
+                </svg>
+              </div>
+              <div class="tile xs">
+                <svg width="14" height="14" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <g fill="none" stroke="#eef2f6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 43L32 53L52 43"/><path d="M12 34L32 44L52 34"/><path d="M12 25L32 35L52 25L32 15Z"/>
+                  </g>
+                  <path d="M32 6L34.7 13.3L42 16L34.7 18.7L32 26L29.3 18.7L22 16L29.3 13.3Z" fill="#e8c27b"/>
+                </svg>
+              </div>
+            </div>
+            <div class="swatch"><span class="dot" style="background:#e8c27b"></span> Tint #e8c27b (warm amber-gold)</div>
+          </div>
+        </div>
+        <div class="lockup">
+          <div class="lockup-left">
+            <div class="tile sm">
+              <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                <g fill="none" stroke="#eef2f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 43L32 53L52 43"/><path d="M12 34L32 44L52 34"/><path d="M12 25L32 35L52 25L32 15Z"/>
+                </g>
+                <path d="M32 6L34.7 13.3L42 16L34.7 18.7L32 26L29.3 18.7L22 16L29.3 13.3Z" fill="#e8c27b"/>
+              </svg>
+            </div>
+            <span class="wordmark">Keep</span>
+          </div>
+          <span class="promise-chip" style="background:#e8c27b">Save what matters.</span>
+        </div>
+      </article>
+
+      <!-- Option 2: Tower -->
+      <article class="card">
+        <div class="card-head">
+          <h2>2. Fortress Keep</h2>
+          <span class="tag">logo-tower.svg &middot; selected</span>
+        </div>
+        <p class="desc">
+          Minimalist crenellated castle keep holding a bold warm-gold bookmark archway.
+          Plays cleanly on both senses of "keep": an enduring vault and a saved bookmark, crisp down to 16px favicon scale.
+        </p>
+        <div class="showcase">
+          <div class="tile hero">
+            <svg width="92" height="92" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+              <path d="M13 53V13H22V20H28V13H36V20H42V13H51V53H13Z" fill="none" stroke="#eef2f6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M24 50V34A8 8 0 0 1 40 34V50L32 44.5L24 50Z" fill="#e4bc78"/>
+            </svg>
+          </div>
+          <div class="sizes">
+            <div class="size-row">
+              <div class="tile md">
+                <svg width="46" height="46" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M13 53V13H22V20H28V13H36V20H42V13H51V53H13Z" fill="none" stroke="#eef2f6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M24 50V34A8 8 0 0 1 40 34V50L32 44.5L24 50Z" fill="#e4bc78"/>
+                </svg>
+              </div>
+              <div class="tile sm">
+                <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M13 53V13H22V20H28V13H36V20H42V13H51V53H13Z" fill="none" stroke="#eef2f6" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M24 50V34A8 8 0 0 1 40 34V50L32 44.5L24 50Z" fill="#e4bc78"/>
+                </svg>
+              </div>
+              <div class="tile xs">
+                <svg width="14" height="14" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M13 53V13H22V20H28V13H36V20H42V13H51V53H13Z" fill="none" stroke="#eef2f6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M24 50V34A8 8 0 0 1 40 34V50L32 44.5L24 50Z" fill="#e4bc78"/>
+                </svg>
+              </div>
+            </div>
+            <div class="swatch"><span class="dot" style="background:#e4bc78"></span> Tint #e4bc78 (keystone gold)</div>
+          </div>
+        </div>
+        <div class="lockup">
+          <div class="lockup-left">
+            <div class="tile sm">
+              <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                <path d="M13 53V13H22V20H28V13H36V20H42V13H51V53H13Z" fill="none" stroke="#eef2f6" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M24 50V34A8 8 0 0 1 40 34V50L32 44.5L24 50Z" fill="#e4bc78"/>
+              </svg>
+            </div>
+            <span class="wordmark">Keep</span>
+          </div>
+          <span class="promise-chip" style="background:#e4bc78">Save what matters.</span>
+        </div>
+      </article>
+
+      <!-- Option 3: Slipcase -->
+      <article class="card">
+        <div class="card-head">
+          <h2>3. Archival Slipcase</h2>
+          <span class="tag">logo-slipcase.svg</span>
+        </div>
+        <p class="desc">
+          A tidy upright archival box holding documents and a framed still, marked by a soft sage-teal
+          ribbon tab rising from the top edge. Calm library-shelf aesthetic.
+        </p>
+        <div class="showcase">
+          <div class="tile hero">
+            <svg width="92" height="92" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+              <g fill="none" stroke="#eef2f6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="12" y="16" width="40" height="36" rx="3"/>
+                <path d="M12 28H34"/>
+                <path d="M22 16V52"/>
+                <rect x="28" y="34" width="18" height="12" rx="1.5"/>
+              </g>
+              <path d="M37 8H47V26L42 22L37 26Z" fill="#9bd6cc"/>
+            </svg>
+          </div>
+          <div class="sizes">
+            <div class="size-row">
+              <div class="tile md">
+                <svg width="46" height="46" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <g fill="none" stroke="#eef2f6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="12" y="16" width="40" height="36" rx="3"/><path d="M12 28H34"/><path d="M22 16V52"/><rect x="28" y="34" width="18" height="12" rx="1.5"/>
+                  </g>
+                  <path d="M37 8H47V26L42 22L37 26Z" fill="#9bd6cc"/>
+                </svg>
+              </div>
+              <div class="tile sm">
+                <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <g fill="none" stroke="#eef2f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="12" y="16" width="40" height="36" rx="3"/><path d="M12 28H34"/><path d="M22 16V52"/><rect x="28" y="34" width="18" height="12" rx="1.5"/>
+                  </g>
+                  <path d="M37 8H47V26L42 22L37 26Z" fill="#9bd6cc"/>
+                </svg>
+              </div>
+              <div class="tile xs">
+                <svg width="14" height="14" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <g fill="none" stroke="#eef2f6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="12" y="16" width="40" height="36" rx="3"/><path d="M12 28H34"/><path d="M22 16V52"/><rect x="28" y="34" width="18" height="12" rx="1.5"/>
+                  </g>
+                  <path d="M37 8H47V26L42 22L37 26Z" fill="#9bd6cc"/>
+                </svg>
+              </div>
+            </div>
+            <div class="swatch"><span class="dot" style="background:#9bd6cc"></span> Tint #9bd6cc (archival sage-teal)</div>
+          </div>
+        </div>
+        <div class="lockup">
+          <div class="lockup-left">
+            <div class="tile sm">
+              <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                <g fill="none" stroke="#eef2f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="12" y="16" width="40" height="36" rx="3"/><path d="M12 28H34"/><path d="M22 16V52"/><rect x="28" y="34" width="18" height="12" rx="1.5"/>
+                </g>
+                <path d="M37 8H47V26L42 22L37 26Z" fill="#9bd6cc"/>
+              </svg>
+            </div>
+            <span class="wordmark">Keep</span>
+          </div>
+          <span class="promise-chip" style="background:#9bd6cc">Save what matters.</span>
+        </div>
+      </article>
+
+      <!-- Option 4: Bookmark -->
+      <article class="card">
+        <div class="card-head">
+          <h2>4. Vault Bookmark</h2>
+          <span class="tag">logo-bookmark.svg</span>
+        </div>
+        <p class="desc">
+          Bold notched bookmark outline holding a faceted apricot-amber gem at its center.
+          Maximum geometric simplicity and highest contrast down to 16px favicon scale.
+        </p>
+        <div class="showcase">
+          <div class="tile hero">
+            <svg width="92" height="92" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+              <path d="M16 10H48V54L32 42L16 54Z" fill="none" stroke="#eef2f6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M32 18L40 26L32 34L24 26Z" fill="#f0b38e"/>
+            </svg>
+          </div>
+          <div class="sizes">
+            <div class="size-row">
+              <div class="tile md">
+                <svg width="46" height="46" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M16 10H48V54L32 42L16 54Z" fill="none" stroke="#eef2f6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M32 18L40 26L32 34L24 26Z" fill="#f0b38e"/>
+                </svg>
+              </div>
+              <div class="tile sm">
+                <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M16 10H48V54L32 42L16 54Z" fill="none" stroke="#eef2f6" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M32 18L40 26L32 34L24 26Z" fill="#f0b38e"/>
+                </svg>
+              </div>
+              <div class="tile xs">
+                <svg width="14" height="14" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M16 10H48V54L32 42L16 54Z" fill="none" stroke="#eef2f6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M32 18L40 26L32 34L24 26Z" fill="#f0b38e"/>
+                </svg>
+              </div>
+            </div>
+            <div class="swatch"><span class="dot" style="background:#f0b38e"></span> Tint #f0b38e (warm apricot-amber)</div>
+          </div>
+        </div>
+        <div class="lockup">
+          <div class="lockup-left">
+            <div class="tile sm">
+              <svg width="24" height="24" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                <path d="M16 10H48V54L32 42L16 54Z" fill="none" stroke="#eef2f6" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M32 18L40 26L32 34L24 26Z" fill="#f0b38e"/>
+              </svg>
+            </div>
+            <span class="wordmark">Keep</span>
+          </div>
+          <span class="promise-chip" style="background:#f0b38e">Save what matters.</span>
+        </div>
+      </article>
+    </div>
+  </div>
+</body>
+</html>

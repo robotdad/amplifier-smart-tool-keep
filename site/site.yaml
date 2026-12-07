@@ -1,0 +1,83 @@
+# The content of the Keep website. The version and platforms come from the manifest.
+kind: tool
+key: keep
+name: Keep
+title: Keep | Save what matters, find it anywhere.
+description: >-
+  Save, enrich, and search articles, member publications, YouTube transcripts with keyframes,
+  and notes in a portable Obsidian-compatible local or network knowledge library.
+promise:
+  - Save what matters.
+  - Find it anywhere.
+standfirst: >-
+  A personal knowledge library any AI agent can share across your computers. Save articles,
+  member posts, and YouTube transcripts with keyframes as plain Obsidian Markdown with local images.
+tint: '#e4bc78'
+accent: '#5b6c5a'
+prompt: >-
+  Go to https://github.com/robotdad/amplifier-smart-tool-keep and install Keep and its skill.
+  Use Amplifier Agent and point it at my shared library.
+prerequisites: >-
+  Python 3.13+ and uv. Saving, searching, framing, and watching work with no model credentials.
+  Enrichment, smart site fetch, vision frame discovery, and grounded synthesis run through Amplifier Agent.
+links:
+  - label: Library guide
+    url: https://github.com/robotdad/amplifier-smart-tool-keep/blob/main/docs/01-library.md
+  - label: CLI reference
+    url: https://github.com/robotdad/amplifier-smart-tool-keep/blob/main/docs/02-cli.md
+requests:
+  title: Then ask your agent
+  items:
+    - Save this YouTube tutorial with all chapter keyframes, and pull PNG frames wherever they show the node graph.
+    - Check my saved library for everything on studio bounce lighting and cite exact excerpts and timestamps.
+    - Go to this member publication where I am signed in and save any posts by this author since our last check.
+
+sections:
+  - kind: cards
+    id: features
+    title: One durable pile. Every source in the same shape.
+    items:
+      - title: Obsidian Markdown and local images
+        text: Every capture becomes a readable Markdown file with YAML frontmatter, local images linked relatively, and prior snapshots preserved on refresh.
+        icon: box
+      - title: Shared across computers and NAS
+        text: Keep plain files on a local disk, mounted share, or authenticated SMB NAS folder. Each machine syncs its own local SQLite search cache automatically.
+        icon: library
+      - title: YouTube transcripts plus real keyframes
+        text: Capture complete metadata, timecoded VTT captions, title cards, and every chapter keyframe by default, plus deterministic or vision-verified moment frames on demand.
+        icon: window
+      - title: Grounded cross-source search
+        text: Search instantly offline with zero model keys, or run the grounded librarian to synthesize across articles, transcripts, and notes with verified citations and explicit gaps.
+        icon: search
+
+  - kind: steps
+    title: From any source to reusable memory.
+    items:
+      - - Collect politely
+        - Save public pages, private member feeds, YouTube videos, authenticated browser sessions, or local captures with personal-scale pacing and loud paywall boundaries.
+      - - Enrich consistently
+        - Add grounded summaries, vocabulary-consistent tags, and verified related links on demand without altering originals or saved assets.
+      - - Find with proof
+        - Hand Keep to any AI agent across projects so it checks what you already saved before searching the web again.
+
+  - kind: blocks
+    title: Deterministic core. Economical intelligence.
+    text: >-
+      Keep is a Python library first (`keep.lib`) with a thin CLI and per-capability Agent Skills.
+      Fourteen deterministic capabilities need zero API keys; four model-backed capabilities run through
+      Amplifier Agent on economical defaults with modest reasoning budgets.
+    items:
+      - title: Portable plain-file library
+        text: No shared SQLite locks on network storage and no credentials inside the library folder. Open it directly in Obsidian anytime.
+        own: true
+      - title: Dual browser auth
+        text: Reuse your live desktop browser via browser-bridge or sign in once with a local headed Chromium profile. Never bypasses paywalls.
+      - title: On-demand video frames
+        text: Extract JPEG or PNG frames by timestamp, range, transcript phrase match, or vision-verified visual intent without storing huge videos unless requested.
+      - title: Verifiable citations
+        text: Every item ID, excerpt, timestamp link, and keyframe path returned by `find` is checked against the library before answering.
+
+related:
+  - smart-tool-creator
+  - digital-twin-universe
+  - reality-check

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: astral-sh/setup-uv@v6
+      - name: Sync dependencies
+        run: uv sync --locked
+      - name: Lint and format check
+        run: |
+          uv run ruff check --force-exclude --config pyproject.toml .
+          uv run ruff format --check --force-exclude --config pyproject.toml .
+      - name: Type check
+        run: uv run ty check --output-format concise --no-progress .
+      - name: Test suite
+        run: uv run pytest
+      - name: Smart Tools conformance kit
+        run: uv run -- uv run --no-project https://raw.githubusercontent.com/microsoft/amplifier-smart-tools/main/conformance/run.py .

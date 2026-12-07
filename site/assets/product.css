@@ -1,0 +1,5 @@
+/* Keep explanatory text readable on the shared theme's dark steps band. */
+.tool-site .build p,
+.tool-site .build li p {
+  color: #c4c7bb;
+}

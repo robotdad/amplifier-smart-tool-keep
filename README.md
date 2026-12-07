@@ -1,6 +1,12 @@
+<p align="left">
+  <img src="site/assets/logo-tile.svg" alt="Keep logo" width="64" height="64">
+</p>
+
 # Keep Smart Tool
 
 Save, enrich, and search articles, member publications, YouTube transcripts with keyframes, and notes in a portable Obsidian-compatible local or network knowledge library. Reach for it whenever an agent or user needs to save external material consistently or find what has already been saved across projects.
+
+Website: <https://robotdad.github.io/amplifier-smart-tool-keep/>
 
 This is a [Smart Tool](https://github.com/microsoft/amplifier-smart-tools) which is a library with a thin CLI over it and model-backed capabilities sit behind an interface so many providers can be used.
 We support [Amplifier Agent](https://github.com/microsoft/amplifier-agent).
@@ -10,7 +16,7 @@ We support [Amplifier Agent](https://github.com/microsoft/amplifier-agent).
 Prerequisites:
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - For the model-backed capabilities:
-  - `amplifier-agent` agent provider: the model provider's credentials, for instance `OPENAI_API_KEY` for the default `openai/...` models. See [providers](https://github.com/microsoft/amplifier-agent/blob/main/docs/providers.md).
+  - `amplifier-agent` agent provider: the model provider's credentials, for instance `ANTHROPIC_API_KEY` for the default `anthropic/claude-haiku-5-5` model (or `OPENAI_API_KEY` for `openai/gpt-6-luna`). See [providers](https://github.com/microsoft/amplifier-agent/blob/main/docs/providers.md).
 - (Optional) Install the Smart Tools skill so your agent knows about Smart Tools: `npx skills add microsoft/amplifier-smart-tools`
 
 To get started:
