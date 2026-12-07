@@ -61,7 +61,10 @@ def _verify(output: FindOutput, store: LibraryStore, allowed_ids: set[str]) -> l
                 or ".." in parsed.parts
                 or not store.backend.exists(f"items/{entry.item_id}/{path}")
             ):
-                problems.append(f"unverified keyframe_path {path} for {entry.item_id}")
+                problems.append(
+                    f"unverified keyframe_path {path} for {entry.item_id} "
+                    f"(valid keyframe_paths: {sorted(saved_paths)}; do not cite inline article images or prefix with items/)"
+                )
         for link in entry.timestamp_links:
             match = re.search(r"[?&]t=(\d+(?:\.\d+)?)s?$", link)
             timestamp = float(match[1]) if match else -1
@@ -188,7 +191,11 @@ async def find_in_library(
     }
     prompt = (
         "Answer ONLY from this read-only local library context. No web search or training-memory facts. "
-        "Cite exact verbatim body excerpts, saved item_ids, and only saved keyframe paths/timestamp links. "
+        "Always submit JSON with all three required top-level fields: answer (string), citations (list), and gaps (list). "
+        "Each citation needs item_id, verbatim body excerpt, timestamp_links (list), and keyframe_paths (list). "
+        "For keyframe_paths, ONLY include exact asset local_path values (never prefixed with items/<id>/) whose role is "
+        "chapter_keyframe, moment_frame, or title_card; NEVER put inline article images in keyframe_paths, and use "
+        "keyframe_paths=[] and timestamp_links=[] for non-video articles. "
         "The context is bounded: report uncovered topics and truncated coverage in gaps. "
         "If no saved evidence supports the query, return citations=[] and an explicit gap; do not invent an answer.\n"
         + json.dumps(context)

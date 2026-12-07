@@ -56,16 +56,25 @@ async def run_doctor(library: str | Path | None = None) -> DoctorReport:
                 remedy=error.remedy,
             )
         )
-    for command in ("yt-dlp", "ffmpeg"):
-        path = shutil.which(command)
-        checks.append(
-            DoctorCheck(
-                name=command,
-                ok=path is not None,
-                detail=path or "Not installed.",
-                remedy=None if path else f"Install {command} for media operations.",
-            )
+    yt_dlp_path = shutil.which("yt-dlp")
+    yt_dlp_ok = find_spec("yt_dlp") is not None or yt_dlp_path is not None
+    checks.append(
+        DoctorCheck(
+            name="yt-dlp",
+            ok=yt_dlp_ok,
+            detail=yt_dlp_path or ("Python package installed." if yt_dlp_ok else "Not installed."),
+            remedy=None if yt_dlp_ok else "Install yt-dlp for media operations.",
         )
+    )
+    ffmpeg_path = shutil.which("ffmpeg")
+    checks.append(
+        DoctorCheck(
+            name="ffmpeg",
+            ok=ffmpeg_path is not None,
+            detail=ffmpeg_path or "Not installed.",
+            remedy=None if ffmpeg_path else "Install ffmpeg for media operations.",
+        )
+    )
     playwright = find_spec("playwright") is not None
     checks.append(
         DoctorCheck(

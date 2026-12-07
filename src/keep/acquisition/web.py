@@ -7,11 +7,11 @@ import mimetypes
 from pathlib import Path, PurePosixPath
 import re
 from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
+import warnings
 
 from bs4 import BeautifulSoup
 import httpx
 from PIL import Image, UnidentifiedImageError
-import trafilatura
 
 from keep.schemas import AssetRecord, KeepError, SourceType, TransportKind
 
@@ -104,6 +104,10 @@ def fallback_title(source: str) -> str:
 
 def extract_html(html: str, source: str, title: str | None = None, author: str | None = None) -> AcquiredContent:
     require_access(html, 200, source)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="SOCKS support in urllib3.*")
+        import trafilatura
+
     soup = BeautifulSoup(html, "html.parser")
     metadata = trafilatura.extract_metadata(html, default_url=source)
     og_title = soup.find("meta", property="og:title")
