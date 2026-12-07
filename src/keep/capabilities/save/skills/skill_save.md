@@ -9,9 +9,13 @@ Arguments: `--library <location>` selects storage. `--from-file <path>` supplies
 instead of fetching TARGET. `--source <url>` pairs the capture with its canonical source.
 `--title <text>` and `--author <text>` override extracted metadata.
 `--refresh` explicitly updates existing content, preserving the prior snapshot and enrichment.
-`--enrich` requests enrichment; Phase 1 completes the save but reports enriched=false,
-an enrichment_skipped_reason and a stderr diagnostic. Configure a provider and run
-`keep enrich <item-id>` after installing Phase 4.
+`--enrich` requests model-backed enrichment using --agent-provider, --model and
+--reasoning-effort (default low). Missing intelligence/credentials completes the save
+but reports enriched=false, an enrichment_skipped_reason and a stderr diagnostic.
+Configure a provider and run `keep enrich <item-id>` later.
+`--transport auto|direct|browser-bridge|browser-profile` defaults to auto: direct first,
+then a configured live bridge or an existing Keep browser profile when needed.
+Explicit browser selection wins. Browser sessions are sequential and politely paced.
 `--json` prints SaveResult. `-V` / `--version` prints the version.
 
 Returns item_id, status (saved/already_saved/unchanged/refreshed), title, source, source_type,

@@ -43,6 +43,10 @@ class AgentRequest(BaseModel):
 
     initial_message: str
     model: str
+    read_only: bool = Field(default=False, description="Disable built-in tools; supplied evidence and submit only")
+    output_retries: int | None = Field(
+        default=None, ge=0, description="Schema repair turns; None uses the adapter default"
+    )
     workspace: HostWorkspace | None = Field(
         default=None,
         description="The agent's working directory; None gives the run a new temporary folder, removed when it ends",

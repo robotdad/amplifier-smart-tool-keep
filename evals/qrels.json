@@ -1,0 +1,14 @@
+{
+  "retrieval": [
+    {"query": "bounce", "question": "What have I saved about bounce cards?", "expected": ["lighting"], "negative": false},
+    {"query": "lens", "question": "What have I saved about lens optics?", "expected": ["optics"], "negative": false},
+    {"query": "drainage", "question": "What have I saved about garden drainage?", "expected": ["gardening"], "negative": false},
+    {"query": "orbital mechanics", "question": "What have I saved about orbital mechanics?", "expected": [], "negative": true},
+    {"query": "quantum encryption", "question": "What have I saved about quantum encryption?", "expected": [], "negative": true}
+  ],
+  "enrichment": {"fixture": "lighting", "preferred_tags": ["lighting"], "sentences_min": 2, "sentences_max": 4},
+  "visual": [
+    {"intent": "a solid green color card", "expected_color": "green", "negative": false},
+    {"intent": "a node graph with connected boxes", "expected_color": null, "negative": true}
+  ]
+}

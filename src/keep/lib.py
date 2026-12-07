@@ -3,7 +3,13 @@
 from collections.abc import Sequence
 from pathlib import Path
 
+from keep.acquisition.browser import PolitePacer
+from keep.capabilities.auth import auth
 from keep.capabilities.doctor import doctor
+from keep.capabilities.enrich import enrich
+from keep.capabilities.fetch import fetch
+from keep.capabilities.find import find
+from keep.capabilities.find_frames import find_frames
 from keep.capabilities.frames import frames
 from keep.capabilities.index import index
 from keep.capabilities.init import init as init_capability
@@ -17,8 +23,16 @@ from keep.capabilities.yt_search import yt_search
 from keep.core import manifest
 from keep.core import skill as skill_module
 from keep.index.cache import SortOrder
+from keep.intelligence.interface import Intelligence
 from keep.schemas import (
+    AgentProvider,
+    AuthStatus,
     DoctorReport,
+    EnrichBatchResult,
+    EnrichItemResult,
+    FetchResult,
+    FindFramesResult,
+    FindResult,
     FramesResult,
     ImageFormat,
     IndexResult,
@@ -27,6 +41,7 @@ from keep.schemas import (
     ItemListResult,
     ItemSliceResult,
     Manifest,
+    ReasoningEffort,
     SaveResult,
     SearchResult,
     StorageStatus,
@@ -84,6 +99,12 @@ async def save_source(
     keep_audio: bool = False,
     cookies_file: str | Path | None = None,
     languages: list[str] | None = None,
+    transport: str = "auto",
+    pacer: PolitePacer | None = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    intelligence: Intelligence | None = None,
 ) -> SaveResult:
     """Save a direct URL or caller capture without overwriting an existing source by default."""
     return await save.save_source(
@@ -104,6 +125,12 @@ async def save_source(
         keep_audio=keep_audio,
         cookies_file=cookies_file,
         languages=languages,
+        transport=transport,
+        pacer=pacer,
+        agent_provider=agent_provider,
+        model=model,
+        reasoning_effort=reasoning_effort,
+        intelligence=intelligence,
     )
 
 
@@ -250,3 +277,138 @@ def skill(capability: str | None = None) -> str:
 def version() -> str:
     """The installed package's version, from its metadata."""
     return skill_module.version()
+
+
+def auth_status(site: str | None = None) -> AuthStatus:
+    """Inspect browser transport readiness, without asserting site authentication."""
+    return auth.auth_status(site)
+
+
+def auth_site(site_url: str) -> AuthStatus:
+    """Open a headed per-user Chromium session for direct sign-in."""
+    return auth.auth_site(site_url)
+
+
+async def enrich_item(
+    item_id: str,
+    library: str | Path | None = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    intelligence: Intelligence | None = None,
+) -> EnrichItemResult:
+    """Augment one saved source with grounded summary, tags and verified links."""
+    return await enrich.enrich_item(item_id, library, agent_provider, model, reasoning_effort, intelligence)
+
+
+async def enrich_items(
+    item_id: str | None = None,
+    unenriched: bool = False,
+    limit: int | None = None,
+    library: str | Path | None = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    intelligence: Intelligence | None = None,
+) -> EnrichBatchResult:
+    """Enrich a selected item or unenriched batch sequentially."""
+    return await enrich.enrich_items(
+        item_id, unenriched, limit, library, agent_provider, model, reasoning_effort, intelligence
+    )
+
+
+async def fetch_from_site(
+    site: str,
+    query: str | None = None,
+    author: str | None = None,
+    since: str | None = None,
+    since_last: bool = False,
+    watch_id: str | None = None,
+    limit: int | None = None,
+    dry_run: bool = False,
+    transport: str = "auto",
+    min_delay: float = 2.0,
+    max_delay: float = 4.0,
+    library: str | Path | None = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    intelligence: Intelligence | None = None,
+) -> FetchResult:
+    """Discover feed/browser articles and save unseen matches sequentially."""
+    return await fetch.fetch_from_site(
+        site,
+        query,
+        author,
+        since,
+        since_last,
+        watch_id,
+        limit,
+        dry_run,
+        transport,
+        min_delay,
+        max_delay,
+        library,
+        agent_provider,
+        model,
+        reasoning_effort,
+        intelligence,
+    )
+
+
+async def find_in_library(
+    query: str,
+    tag: str | None = None,
+    author: str | None = None,
+    site: str | None = None,
+    source_type: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    library: str | Path | None = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    intelligence: Intelligence | None = None,
+) -> FindResult:
+    """Answer only from bounded read-only saved evidence with verified citations."""
+    return await find.find_in_library(
+        query,
+        tag,
+        author,
+        site,
+        source_type,
+        since,
+        until,
+        library,
+        agent_provider,
+        model,
+        reasoning_effort,
+        intelligence,
+    )
+
+
+async def find_visual_frames(
+    item_id: str,
+    intent: str,
+    image_format: ImageFormat = "jpg",
+    max_frames: int | None = None,
+    cookies_file: str | Path | None = None,
+    library: str | Path | None = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    intelligence: Intelligence | None = None,
+) -> FindFramesResult:
+    """Save only pixel-verified video moments, with explicit no-match coverage."""
+    return await find_frames.find_visual_frames(
+        item_id,
+        intent,
+        image_format,
+        max_frames,
+        cookies_file,
+        library,
+        agent_provider,
+        model,
+        reasoning_effort,
+        intelligence,
+    )

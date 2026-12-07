@@ -50,6 +50,8 @@ keep save [TARGET] [--from-file <path>] [--source <url>] [--title <text>]
           [--author <text>] [--refresh] [--enrich] [--library <location>] [--json]
           [--format jpg|png] [--chapter-offset <seconds>] [--no-chapters]
           [--keep-video] [--keep-audio] [--cookies-file <path>] [--language <code>]
+          [--transport auto|direct|browser-bridge|browser-profile]
+          [--agent-provider amplifier-agent] [--model PROVIDER/MODEL] [--reasoning-effort low|medium|high|xhigh|max]
 ```
 
 Awaits `lib.save_source()`. An enrichment skip is a documented successful save
@@ -124,6 +126,34 @@ Rebuilds only the local cache, not the shared capture files.
 
 These commands print readable text by default and structured result models
 with `--json`. Each supports `-V` and `--version` in addition to the help split.
+
+## keep auth
+
+`keep auth [status|SITE_URL] [--site URL] [--json]` calls lib.auth_status or auth_site.
+Sign in directly in the headed window, then close the Chromium window to finish.
+No terminal/display fails with bridge/capture alternatives.
+
+## Model-backed commands
+
+All accept --library, --agent-provider, --model, --reasoning-effort and --json.
+Default effort is low; dedicated commands fail non-zero without a provider.
+
+```text
+keep enrich [ITEM_ID] [--unenriched] [--limit N]
+keep fetch --site URL [--query TEXT] [--author TEXT] [--since DATE]
+           [--since-last] [--watch-id ID] [--limit N] [--dry-run]
+           [--transport auto|direct|browser-bridge|browser-profile]
+           [--min-delay 2.0] [--max-delay 4.0]
+keep find QUERY [--tag TAG] [--author TEXT] [--site HOST] [--type TYPE]
+          [--since DATE] [--until DATE]
+keep find-frames ITEM_ID --intent TEXT [--format jpg|png] [--max-frames N]
+                 [--cookies-file PATH]
+```
+
+These await matching lib.enrich_item/enrich_items, fetch_from_site, find_in_library
+and find_visual_frames functions. Enrichment batch failures exit 1 after structured
+results. Find returns verified saved evidence or explicit gaps, never web results.
+Find-frames requires ffmpeg and image-capable intelligence.
 
 ## keep list-intelligence-models
 

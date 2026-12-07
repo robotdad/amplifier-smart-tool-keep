@@ -59,11 +59,31 @@ keep save https://example.org/article --library /path/to/library
 keep search "reference" --library /path/to/library --json
 ```
 
-Storage, direct web/capture saving, media transcripts and keyframes, optional local
-media downloads, YouTube search, structured-source watches, local search and bounded
-reads are implemented. Install ffmpeg for explicit frame extraction and media
-conversion. Authenticated browser transports and model-backed enrichment/retrieval
-follow in later phases.
+Storage, direct/capture/authenticated browser saving, media transcripts and keyframes,
+optional local media, YouTube search, watches, local search and bounded reads are
+available without model credentials. Smart fetch, enrich, find and find-frames use
+the optional amplifier-agent extra and configured provider, defaulting to low effort.
+Find stays within saved evidence and returns verified citations or explicit gaps.
+
+Install ffmpeg for frame extraction/conversion. For standalone browser login, install
+the browser extra and run `playwright install chromium`, then `keep auth https://example.org`.
+Alternatively configure a live browser bridge using AMPLIFIER_BROWSER_BRIDGE_HUB_URL
+and AMPLIFIER_BROWSER_BRIDGE_TOKEN, or local Chrome with KEEP_BROWSER_CDP_URL.
+Browser profiles stay in per-user state, outside the library. Collection is sequential
+with randomized 2-4 second pacing; fetch exposes delay overrides and explicit caps.
+YOUTUBE_API_KEY is optional for richer YouTube searches.
+
+```bash
+keep save https://example.org/article --enrich
+keep fetch --site https://example.org --query lighting --dry-run
+keep enrich --unenriched --limit 5
+keep find "What have I saved about lighting?" --json
+keep find-frames ITEM_ID --intent "node graph" --format png
+```
+
+`save --enrich` still saves successfully if intelligence is unavailable, reporting the
+skip reason and how to enrich later. Dedicated smart commands fail loudly instead.
+The repeatable [evaluation suite](evals/README.md) includes negative coverage queries.
 
 See the [CLI reference](docs/02-cli.md) for every flag and the [library reference](docs/01-library.md) for the Python surface.
 

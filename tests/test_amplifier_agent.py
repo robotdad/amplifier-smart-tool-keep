@@ -248,6 +248,43 @@ def request(workspace: Path | None = None, **fields: Any) -> AgentRequest:
     return AgentRequest(initial_message="Do the work.", model=MODEL, workspace=workspace_, timeout_seconds=60, **fields)
 
 
+async def test_bounded_read_only_task_has_only_submit_and_no_hidden_repair_turns(
+    world: Callable[..., FakeWorld],
+) -> None:
+    fake = world(submits({"score": 999}))
+    run = await AmplifierAgentIntelligence().start(request(output_schema=SCHEMA, read_only=True, output_retries=0))
+    result = await run.result()
+    assert result.error
+    assert "No valid submission after 0 retries" in result.error
+    assert len(fake.options[0].tools or []) == 1
+    assert len(fake.inputs) == 1
+
+
+async def test_cancellation_while_starting_drains_the_created_run(
+    monkeypatch: pytest.MonkeyPatch,
+    temporary: Path,
+) -> None:
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def blocked_create(options: AgentOptions) -> Any:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(adapter, "create_agent", blocked_create)
+    monkeypatch.setattr(adapter, "DRAIN_SECONDS", 0)
+    task = asyncio.create_task(AmplifierAgentIntelligence().start(request()))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stopped.is_set()
+    assert not list(temporary.iterdir())
+
+
 async def collect(run: adapter.AmplifierAgentRun) -> list[AgentEvent]:
     return [each async for each in run.events()]
 

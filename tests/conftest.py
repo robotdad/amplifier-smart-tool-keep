@@ -29,6 +29,7 @@ def hermetic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "YOUTUBE_API_KEY",
         "AMPLIFIER_BROWSER_BRIDGE_HUB_URL",
         "AMPLIFIER_BROWSER_BRIDGE_TOKEN",
+        "KEEP_BROWSER_CDP_URL",
     ):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")

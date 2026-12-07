@@ -23,7 +23,7 @@ import yaml
 from keep import lib
 from keep.core.skill import DISTRIBUTION
 from keep.index.cache import SortOrder
-from keep.schemas import ImageFormat, KeepError
+from keep.schemas import AgentProvider, ImageFormat, KeepError, ReasoningEffort
 
 
 class CapabilityCommand(TyperCommand):
@@ -160,6 +160,7 @@ def _emit(result: BaseModel, as_json: bool) -> None:
 
 LibraryOption = Annotated[str | None, typer.Option("--library", help="Library path or smb:// location.")]
 JsonOption = Annotated[bool, typer.Option("--json", help="Print structured JSON.")]
+TransportOption = Annotated[Literal["auto", "direct", "browser-bridge", "browser-profile"], typer.Option("--transport")]
 
 
 @app.command("init")
@@ -226,6 +227,10 @@ def save_command(
     keep_audio: bool = False,
     cookies_file: Path | None = None,
     languages: Annotated[list[str] | None, typer.Option("--language")] = None,
+    transport: TransportOption = "auto",
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
     json: JsonOption = False,
 ) -> None:
     """Save a URL or caller-supplied capture. Deterministic."""
@@ -246,13 +251,15 @@ def save_command(
             keep_audio=keep_audio,
             cookies_file=cookies_file,
             languages=languages,
+            transport=transport,
+            agent_provider=agent_provider,
+            model=model,
+            reasoning_effort=reasoning_effort,
         )
     )
     _emit(result, json)
     for warning in result.warnings:
         typer.echo(warning, err=True)
-    if result.enrichment_skipped_reason:
-        typer.echo(result.enrichment_skipped_reason, err=True)
     if result.assets_failed:
         typer.echo(f"{result.assets_failed} image(s) failed; original URLs and errors remain in provenance.", err=True)
 
@@ -421,6 +428,146 @@ def watch_command(
         raise KeepError(
             "watch-action-invalid", "Invalid watch invocation.", "Use add NAME URL, list, check [ID], or remove ID."
         )
+
+
+@app.command("auth")
+@_errors
+def auth_command(
+    site_or_status: Annotated[str, typer.Argument()] = "status",
+    site: str | None = None,
+    json: JsonOption = False,
+) -> None:
+    """Inspect browser readiness or sign in directly. Deterministic."""
+    _emit(lib.auth_status(site) if site_or_status == "status" else lib.auth_site(site_or_status), json)
+
+
+@app.command("enrich")
+@_errors
+def enrich_command(
+    item_id: Annotated[str | None, typer.Argument()] = None,
+    unenriched: bool = False,
+    limit: int | None = None,
+    library: LibraryOption = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    json: JsonOption = False,
+) -> None:
+    """Add grounded summary, tags and related links. Model-backed."""
+    if item_id and not unenriched:
+        _emit(asyncio.run(lib.enrich_item(item_id, library, agent_provider, model, reasoning_effort)), json)
+    else:
+        result = asyncio.run(
+            lib.enrich_items(item_id, unenriched, limit, library, agent_provider, model, reasoning_effort)
+        )
+        _emit(result, json)
+        if result.failed:
+            raise typer.Exit(1)
+
+
+@app.command("fetch")
+@_errors
+def fetch_command(
+    site: Annotated[str, typer.Option("--site")],
+    query: str | None = None,
+    author: str | None = None,
+    since: str | None = None,
+    since_last: bool = False,
+    watch_id: str | None = None,
+    limit: int | None = None,
+    dry_run: bool = False,
+    transport: TransportOption = "auto",
+    min_delay: float = 2.0,
+    max_delay: float = 4.0,
+    library: LibraryOption = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    json: JsonOption = False,
+) -> None:
+    """Discover and save member articles politely. Model-backed."""
+    _emit(
+        asyncio.run(
+            lib.fetch_from_site(
+                site,
+                query,
+                author,
+                since,
+                since_last,
+                watch_id,
+                limit,
+                dry_run,
+                transport,
+                min_delay,
+                max_delay,
+                library,
+                agent_provider,
+                model,
+                reasoning_effort,
+            )
+        ),
+        json,
+    )
+
+
+@app.command("find")
+@_errors
+def find_command(
+    query: str,
+    tag: str | None = None,
+    author: str | None = None,
+    site: str | None = None,
+    source_type: Annotated[str | None, typer.Option("--type")] = None,
+    since: str | None = None,
+    until: str | None = None,
+    library: LibraryOption = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    json: JsonOption = False,
+) -> None:
+    """Answer from verified saved-library evidence only. Model-backed."""
+    _emit(
+        asyncio.run(
+            lib.find_in_library(
+                query, tag, author, site, source_type, since, until, library, agent_provider, model, reasoning_effort
+            )
+        ),
+        json,
+    )
+
+
+@app.command("find-frames")
+@_errors
+def find_frames_command(
+    item_id: str,
+    intent: Annotated[str, typer.Option("--intent")],
+    image_format: Annotated[ImageFormat, typer.Option("--format")] = "jpg",
+    max_frames: int | None = None,
+    cookies_file: Path | None = None,
+    library: LibraryOption = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    json: JsonOption = False,
+) -> None:
+    """Inspect pixels and save verified video moments. Model-backed."""
+    _emit(
+        asyncio.run(
+            lib.find_visual_frames(
+                item_id,
+                intent,
+                image_format,
+                max_frames,
+                cookies_file,
+                library,
+                agent_provider,
+                model,
+                reasoning_effort,
+            )
+        ),
+        json,
+    )
 
 
 def main() -> int:

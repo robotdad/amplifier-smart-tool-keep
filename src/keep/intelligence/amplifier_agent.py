@@ -121,8 +121,11 @@ class AmplifierAgentRun:
             with contextlib.suppress(Exception):
                 await self._turn.cancel()
         _, pending = await asyncio.wait([self._task], timeout=DRAIN_SECONDS)
-        if pending and self._reader is not None:
-            self._reader.cancel()
+        if pending:
+            if self._reader is not None:
+                self._reader.cancel()
+            else:
+                self._task.cancel()
         await asyncio.wait([self._task])
 
     async def result(self) -> AgentResult:
@@ -202,7 +205,8 @@ class AmplifierAgentRun:
             problem = submission_problem(self._submitted, schema)
             if problem is None:
                 return self._end(AgentResult(output=self._submitted, text=self._last_text, session_id=self._session_id))
-            if invalid >= MAX_INVALID_SUBMISSIONS:
+            retries = self._request.output_retries
+            if invalid >= (MAX_INVALID_SUBMISSIONS if retries is None else retries):
                 return self._end(
                     AgentResult(
                         text=self._last_text,
@@ -253,7 +257,7 @@ class AmplifierAgentRun:
 
     def _agent_options(self) -> AgentOptions:
         request = self._request
-        tools: list[Tool | str] | None = None
+        tools: list[Tool | str] | None = [] if request.read_only else None
         if request.output_schema is not None:
             submit = Tool(
                 name=SUBMIT_TOOL,
@@ -261,7 +265,7 @@ class AmplifierAgentRun:
                 input_schema=PERMISSIVE_SCHEMA,
                 handler=self._capture,
             )
-            tools = [*BUILTIN_TOOLS, submit]
+            tools = [submit] if request.read_only else [*BUILTIN_TOOLS, submit]
         options = AgentOptions(
             provider=self._provider,
             model=self._model,
@@ -289,6 +293,9 @@ class AmplifierAgentRun:
         schema = self._request.output_schema
         problem = None if schema is None else submission_problem(arguments, schema)
         if problem is not None:
+            if self._request.output_retries == 0:
+                self._submitted = arguments
+                return "Submission received."
             raise ToolFailed(problem)
         self._submitted = arguments
         return "Submission received."
@@ -403,7 +410,11 @@ class AmplifierAgentIntelligence:
             data = base64.b64encode(await asyncio.to_thread(path.read_bytes)).decode("ascii")
             content.append(ImagePart(media_type=IMAGE_MEDIA_TYPES[path.suffix.lower()], data=data))
         run = AmplifierAgentRun(request, provider, model, content)
-        await run.running()
+        try:
+            await run.running()
+        except BaseException:
+            await asyncio.shield(run.cancel())
+            raise
         return run
 
 

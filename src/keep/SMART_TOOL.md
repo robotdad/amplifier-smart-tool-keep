@@ -19,6 +19,18 @@ requires:
       capabilities cannot run through amplifier-agent.
     optional: true
     install: https://github.com/microsoft/amplifier-agent/blob/main/docs/providers.md
+  - name: ffmpeg
+    purpose: Frame extraction and media conversion; required for find-frames.
+    optional: true
+    install: https://ffmpeg.org/download.html
+  - name: playwright
+    purpose: Standalone persistent Chromium sign-in; live bridge or captures are alternatives.
+    optional: true
+    install: https://playwright.dev/python/docs/intro
+  - name: YOUTUBE_API_KEY
+    purpose: Rich YouTube Data API search filters; basic yt-dlp search needs no key.
+    optional: true
+    install: https://developers.google.com/youtube/v3/getting-started
 
 ---
 
@@ -58,7 +70,13 @@ Verify with `keep manifest`, which needs no credentials. To upgrade, run
 
 ## Prerequisites
 
-Deterministic capabilities need only `uv`. Model-backed capabilities run through the
+Direct saving and local retrieval need no optional browser or model runtime.
+Install ffmpeg for explicit frame extraction, find-frames and media conversion.
+The browser extra needs `playwright install chromium` for standalone sessions;
+`keep auth URL` needs a terminal and display. A live browser bridge (hub URL/token)
+or local Chrome KEEP_BROWSER_CDP_URL is an alternative. Profiles/cookies stay in
+per-user state outside the shared library. YOUTUBE_API_KEY is optional for rich search.
+Model-backed capabilities run through the
 `amplifier-agent` agent provider:
 
 - `amplifier-agent`: [Amplifier Agent](https://github.com/microsoft/amplifier-agent), calling
@@ -75,6 +93,12 @@ Runs on Linux, macOS, and Windows.
 
 Deterministic capabilities run with no provider configured. Model-backed capabilities go
 through Amplifier Agent, and say so in their help text.
+`fetch` checks feeds first, then browses sequentially with polite pacing and explicit
+caps. `enrich` preserves originals. `find` uses bounded read-only saved context with
+verified citations and gaps, never external web search. `find-frames` inspects actual
+images with a vision model before saving matches. Defaults use low reasoning effort.
+`save --enrich` preserves a completed save when no provider is available and reports
+enriched=false plus a concrete remediation; dedicated smart commands fail loudly.
 
 ## Output and failure contract
 

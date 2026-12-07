@@ -31,6 +31,14 @@ edges, and which files to read. Follow it. Then read the capability's own skill 
 `keep <command> --help` before calling it: it carries how to call it and what
 it returns. Never work from memory.
 
+Direct save/search/get/watch/frames need no model credentials. For signed-in sites,
+read `keep auth --help` and `keep save --help`; profiles stay outside the library.
+For smart discovery, enrichment, grounded recall or pixel-verified moments read
+`keep fetch --help`, `keep enrich --help`, `keep find --help` or
+`keep find-frames --help`. These need the optional amplifier-agent provider;
+find-frames also requires ffmpeg and vision support. Playwright is optional for
+standalone browser sessions; YOUTUBE_API_KEY is optional for rich YouTube search.
+
 ## Keep it current
 
 Keep the tool up to date for the user by default if the permission mode allows it using `uv tool upgrade keep`.

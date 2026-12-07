@@ -7,9 +7,9 @@ AgentProvider = Literal["amplifier-agent"]
 # Also the order an agent provider is picked in when none is named.
 AGENT_PROVIDERS: tuple[AgentProvider, ...] = ("amplifier-agent",)
 
-# Economical, fast, vision-capable default verified via live provider discovery.
+# Economical, fast, vision-capable default verified live via amplifier-agent.
 DEFAULT_INTELLIGENCE_MODELS: dict[AgentProvider, str] = {
-    "amplifier-agent": "openai/gpt-5.4-mini",
+    "amplifier-agent": "anthropic/claude-haiku-5-5",
 }
 DEFAULT_INTELLIGENCE_REASONING_EFFORT: ReasoningEffort = "low"
 
@@ -28,15 +28,15 @@ class IntelligenceModel(BaseModel):
 INTELLIGENCE_MODELS: tuple[IntelligenceModel, ...] = (
     IntelligenceModel(
         agent_provider="amplifier-agent",
-        id="openai/gpt-5.4-mini",
-        label="GPT-5.4 mini",
-        reasoning_efforts=["low", "medium", "high", "xhigh"],
+        id="anthropic/claude-haiku-5-5",
+        label="Claude Haiku 5.5",
+        reasoning_efforts=["low", "medium", "high", "xhigh", "max"],
         vision=True,
     ),
     IntelligenceModel(
         agent_provider="amplifier-agent",
-        id="anthropic/claude-haiku-5-5",
-        label="Claude Haiku 5.5",
+        id="openai/gpt-6-luna",
+        label="GPT-6 Luna",
         reasoning_efforts=["low", "medium", "high", "xhigh", "max"],
         vision=True,
     ),
@@ -576,6 +576,8 @@ class FetchResult(BaseModel):
     saved: list[SaveResult] = Field(default_factory=list)
     capped: bool = False
     remaining_candidates: int = 0
+    remaining_candidates_known: bool = True
+    pagination_stopped: bool = False
     watermark_updated: bool = False
     model: str
     reasoning_effort: ReasoningEffort

@@ -2,13 +2,24 @@
 
 import hashlib
 from pathlib import Path
+import sys
 from urllib.parse import urlsplit
 
+from keep.acquisition.browser import PolitePacer, acquire_browser, select_browser_transport
 from keep.acquisition.capture import ingest_capture
 from keep.acquisition.web import AcquiredContent, fetch_web
 from keep.index.cache import IndexCache
+from keep.intelligence.interface import Intelligence
 from keep.media import youtube
-from keep.schemas import ImageFormat, ItemFrontmatter, ItemMetadata, KeepError, SaveResult
+from keep.schemas import (
+    AgentProvider,
+    ImageFormat,
+    ItemFrontmatter,
+    ItemMetadata,
+    KeepError,
+    ReasoningEffort,
+    SaveResult,
+)
 from keep.storage.backend import open_backend
 from keep.storage.library import LibraryStore, canonicalize_url, now_iso, slugify_item_id
 
@@ -38,7 +49,19 @@ async def save_source(
     keep_audio: bool = False,
     cookies_file: str | Path | None = None,
     languages: list[str] | None = None,
+    transport: str = "auto",
+    pacer: PolitePacer | None = None,
+    agent_provider: AgentProvider | None = None,
+    model: str | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    intelligence: Intelligence | None = None,
 ) -> SaveResult:
+    from keep import lib
+
+    if transport not in ("auto", "direct", "browser-bridge", "browser-profile"):
+        raise KeepError(
+            "transport-invalid", "Unknown save transport.", "Use auto, direct, browser-bridge or browser-profile."
+        )
     store = LibraryStore(open_backend(library))
     marker = store.require_sentinel()
     if target is None and from_file is None and capture is None:
@@ -126,7 +149,46 @@ async def save_source(
                     languages=languages,
                 )
             else:
-                content = await acquire_url(str(target))
+                if transport in ("auto", "direct"):
+                    try:
+                        content = await acquire_url(str(target))
+                    except KeepError as error:
+                        if transport == "direct" or error.code not in (
+                            "access-blocked",
+                            "fetch-failed",
+                            "content-empty",
+                        ):
+                            raise
+                        try:
+                            browser = select_browser_transport("auto", pacer)
+                        except KeepError:
+                            raise error from None
+                        profile = getattr(browser, "profile_dir", None)
+                        if profile is not None and not profile.is_dir():
+                            raise error from None
+                        root = store.backend.resolve_local_path("")
+                        if (
+                            root is not None
+                            and profile is not None
+                            and profile.resolve().is_relative_to(root.resolve())
+                        ):
+                            raise KeepError(
+                                "profile-inside-library",
+                                "Browser profile cannot be inside the library.",
+                                "Set KEEP_STATE_DIR outside the library.",
+                            ) from None
+                        content = await acquire_browser(str(target), browser)
+                else:
+                    browser = select_browser_transport(transport, pacer)
+                    root = store.backend.resolve_local_path("")
+                    profile = getattr(browser, "profile_dir", None)
+                    if root is not None and profile is not None and profile.resolve().is_relative_to(root.resolve()):
+                        raise KeepError(
+                            "profile-inside-library",
+                            "Browser profile cannot be inside the library.",
+                            "Set KEEP_STATE_DIR outside the library.",
+                        )
+                    content = await acquire_browser(str(target), browser)
         else:
             raise KeepError(
                 "save-input-required", "No source was supplied.", "Pass a URL, file path or caller-supplied capture."
@@ -168,8 +230,22 @@ async def save_source(
             result.warnings.extend(content.warnings)
         index.sync(store)
     if enrich:
-        result.enrichment_skipped_reason = (
-            "Enrichment is not available in Phase 1. Configure an amplifier-agent provider "
-            "(for example OPENAI_API_KEY) and run keep enrich " + result.item_id + " when Phase 4 is installed."
-        )
+        try:
+            await lib.enrich_item(
+                result.item_id,
+                library=library,
+                agent_provider=agent_provider,
+                model=model,
+                reasoning_effort=reasoning_effort,
+                intelligence=intelligence,
+            )
+            result.enriched = True
+            result.title = store.read_item(result.item_id)[0].title
+        except KeepError as error:
+            result.enrichment_skipped_reason = (
+                f"Saved successfully; enrichment did not complete: {error} "
+                f"Install keep[amplifier-agent], configure provider credentials (for example OPENAI_API_KEY), "
+                f"then run keep enrich {result.item_id} --library {store.backend.location}."
+            )
+            print(result.enrichment_skipped_reason, file=sys.stderr)
     return result

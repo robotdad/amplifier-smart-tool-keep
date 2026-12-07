@@ -37,6 +37,22 @@ CAPABILITIES = (
         "capabilities/yt_search/skills/skill_yt_search.md",
     ),
     Capability("watch", "Track feeds and channels incrementally.", False, "capabilities/watch/skills/skill_watch.md"),
+    Capability("auth", "Inspect browser readiness or open sign-in.", False, "capabilities/auth/skills/skill_auth.md"),
+    Capability(
+        "enrich", "Add grounded summaries, tags and related links.", True, "capabilities/enrich/skills/skill_enrich.md"
+    ),
+    Capability(
+        "fetch", "Discover member articles politely, feed first.", True, "capabilities/fetch/skills/skill_fetch.md"
+    ),
+    Capability(
+        "find", "Answer from saved evidence with verified citations.", True, "capabilities/find/skills/skill_find.md"
+    ),
+    Capability(
+        "find-frames",
+        "Save pixel-verified visual video moments.",
+        True,
+        "capabilities/find_frames/skills/skill_find_frames.md",
+    ),
     Capability("search", "Search saved content and metadata.", False, "capabilities/search/skills/skill_search.md"),
     Capability("list", "List saved items.", False, "capabilities/items/skills/skill_list.md"),
     Capability("get", "Read a bounded item slice.", False, "capabilities/items/skills/skill_get.md"),

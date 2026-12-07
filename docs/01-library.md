@@ -39,7 +39,8 @@ Individual checks distinguish configuration, reachability and unverified pairing
 `await save_source(target=None, library=None, refresh=False, from_file=None,
 source=None, title=None, author=None, capture=None, format=None, enrich=False,
 image_format="jpg", chapter_offset=0.0, include_chapters=True, keep_video=False,
-keep_audio=False, cookies_file=None, languages=None) -> SaveResult`
+keep_audio=False, cookies_file=None, languages=None, transport="auto", pacer=None,
+agent_provider=None, model=None, reasoning_effort=None, intelligence=None) -> SaveResult`
 saves a direct web URL or HTML/MHTML/PDF/Markdown/text capture. `capture` accepts raw
 bytes or text; `format` selects its format (default Markdown). Paths use `target`
 or `from_file`. `source` pairs a capture with a canonical URL; title/author override
@@ -48,9 +49,12 @@ PDFs need extractable text; scanned PDFs require caller-supplied OCR.
 
 Duplicate URLs return `already_saved` without fetching or overwriting. Refresh returns
 `unchanged`, or archives prior Markdown/provenance before `refreshed`, carrying forward
-summary, tags, related links and saved media/moments. `enrich=True` completes the save
-with `enriched=False` and an explicit skip reason. Browser acquisition and model-backed
-enrichment remain later phases, not silently substituted.
+summary, tags, related links and saved media/moments. `enrich=True` attempts enrichment;
+missing intelligence/credentials leaves the save successful with enriched=False,
+an explicit skip reason and stderr remediation. Dedicated enrich fails loudly.
+transport selects auto/direct/browser-bridge/browser-profile. Auto tries direct first,
+then a reachable live bridge or existing profile. Inject a PolitePacer to share custom
+delays (default 2-4 seconds) across sequential browser navigation.
 
 Media URLs capture complete yt-dlp metadata, manual-first captions (languages
 defaults to ["en"]), raw source.vtt, title card and every chapter keyframe.
@@ -130,6 +134,55 @@ reindexes durable files. Indexes and sorted tag vocabulary are per-machine files
 KEEP_CONFIG_DIR, KEEP_CACHE_DIR and KEEP_STATE_DIR override the per-user directories.
 Deleting the cache is safe; rebuilding requires no source acquisition.
 
+## Authenticated browser readiness
+
+`auth_status(site=None) -> AuthStatus` inspects live bridge/CDP reachability,
+profile existence and optional Playwright installation, not authenticated membership.
+`auth_site(site_url) -> AuthStatus` opens headed Chromium for direct user sign-in.
+Non-interactive/no-display use fails with live bridge/capture alternatives. The profile
+is KEEP_STATE_DIR/browser-profile (platform user state by default), never the library.
+
+## Model-backed capabilities
+
+Each async function accepts agent_provider=None, model=None, reasoning_effort=None,
+intelligence=None. Selection goes through select_intelligence; default effort is low.
+Injected Intelligence permits deterministic tests. Interrupted runs are cancelled.
+These tasks disable built-in filesystem, shell and web tools: evidence is read-only
+context assembled within the configured library/acquisition boundary.
+
+`await enrich_item(item_id, library=None, ...) -> EnrichItemResult` reads bounded body,
+metadata, existing IDs/titles and vocabulary.json. It adds grounded summary/tags,
+optional cleaned title, and only existing related wikilinks, recording before/after
+history and syncing the index without changing captions/assets/provenance.
+`await enrich_items(item_id=None, unenriched=False, limit=None, library=None, ...)`
+returns EnrichBatchResult with enriched/skipped/failed entries.
+
+`await fetch_from_site(site, query=None, author=None, since=None, since_last=False,
+watch_id=None, limit=None, dry_run=False, transport="auto", min_delay=2.0,
+max_delay=4.0, library=None, ...) -> FetchResult` checks feeds first; browser discovery
+uses observed links and sequential pacing. Dry-run leaves saved items and watches
+untouched. Confirmed saves update seen URLs; only an uncapped complete batch advances
+the date watermark. Caps disclose remaining known candidates; undiscovered pagination
+counts are unknown, not a claim of completeness.
+
+`await find_in_library(query, tag=None, author=None, site=None, source_type=None,
+since=None, until=None, library=None, ...) -> FindResult` syncs first and supplies
+bounded search results, item summaries and slices. Item IDs, verbatim excerpts,
+timestamp links and existing saved keyframes are verified. Malformed or hallucinated
+citations get one repair attempt, then invalid-find-output. Unsupported topics return
+explicit gaps and no invented citations.
+
+`await find_visual_frames(item_id, intent, image_format="jpg", max_frames=None,
+cookies_file=None, library=None, ...) -> FindFramesResult` preflights ffmpeg and
+verified vision support before extraction. VTT/chapter matches and evenly spaced
+samples are inspected as actual images through AgentRequest.images. Refined moments
+are inspected again. Only matching frames enter assets/moments/ and Saved Moments,
+with grounded captions/deep-links, metadata and index updates. No matches saves nothing.
+
+Per-user config keys enrich_body_chars (8000), find_context_items (20),
+find_slice_chars (8000) and visual_coarse_candidates (9) control evidence bounds.
+max_frames bounds saved results, not inspected coverage.
+
 ## Intelligence
 
 Model-backed capabilities run through the `Intelligence` protocol in `keep.intelligence.interface`:
@@ -154,7 +207,9 @@ class AgentRun(Protocol):
 
 `preflight` raises `KeepError` naming what to configure when the implementation cannot run.
 `start` starts one agent and returns an `AgentRun` to stream its events, steer it, cancel it, or await its result. The request, event, and result models are in `keep.intelligence.schemas`.
-Every agent runs with full access and no approval prompts. Without a workspace it works in a new temporary folder, removed when the run ends.
+Without a workspace an agent works in a new temporary folder, removed when the run ends.
+Keep's bounded model-backed tasks set read_only=True, allowing only structured submission,
+not the general adapter's optional built-in tools.
 Setting `AgentRequest.resume` to an earlier `AgentResult.session_id` continues that session instead of starting a fresh one, so the agent keeps what it learned.
 
 A model-backed library function is `async def`: it awaits `result()` and cancels the run if it is interrupted.
