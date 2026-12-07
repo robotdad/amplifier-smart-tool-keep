@@ -8,6 +8,8 @@ keep list-intelligence-models
 
 From Python: `list_intelligence_models()` in `keep.lib`.
 
+`-V` / `--version` prints the version.
+
 ## Result
 
 JSON with:

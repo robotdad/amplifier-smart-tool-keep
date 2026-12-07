@@ -52,7 +52,16 @@ keep manifest
 
 # Print the models the model-backed capabilities can run on, as JSON
 keep list-intelligence-models
+
+# Initialize a new library, then save and search without model credentials
+keep init --library /path/to/library
+keep save https://example.org/article --library /path/to/library
+keep search "reference" --library /path/to/library --json
 ```
+
+Phase 1 implements storage, direct web/capture saving, local image preservation,
+search, bounded reads and cache rebuilds. Native media acquisition, authenticated
+browser transports and model-backed enrichment/retrieval follow in later phases.
 
 See the [CLI reference](docs/02-cli.md) for every flag and the [library reference](docs/01-library.md) for the Python surface.
 

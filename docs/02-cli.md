@@ -26,6 +26,64 @@ keep manifest
 
 `lib.load_manifest()`, printed as JSON.
 
+## keep init
+
+`keep init [--library <location>] [--json]` calls `lib.init_library()`.
+Creates a fresh library explicitly; do not use to repair a disconnected mount.
+
+## keep storage
+
+`keep storage [status|auth|clear] [--library <location>] [--json]` calls the matching
+`lib.storage_status`, `lib.storage_auth` or `lib.storage_clear` function. Auth reads
+credentials from environment or hidden terminal input, never password arguments.
+Without a terminal, missing credentials fail immediately with environment setup steps.
+
+## keep doctor
+
+`keep doctor [--library <location>] [--json]` awaits `lib.run_doctor()`.
+Prints every check; missing required library health exits 1, missing optional tools do not.
+
+## keep save
+
+```text
+keep save [TARGET] [--from-file <path>] [--source <url>] [--title <text>]
+          [--author <text>] [--refresh] [--enrich] [--library <location>] [--json]
+```
+
+Awaits `lib.save_source()`. An enrichment skip is a documented successful save
+(exit 0) with an explicit structured reason and stderr diagnostic.
+
+## keep search
+
+```text
+keep search [QUERY] [--url <url>] [--tag <tag>] [--author <text>] [--site <host>]
+            [--type <source-type>] [--since <date>] [--until <date>]
+            [--has-images | --no-has-images] [--sort relevance|chronological|alpha]
+            [--limit <count>] [--library <location>] [--json]
+```
+
+Calls `lib.search_library()`. Defaults: relevance sort, 20 hits.
+
+## keep list
+
+`keep list [--limit <count>] [--sort relevance|chronological|alpha]
+[--library <location>] [--json]` calls `lib.list_items()`.
+Defaults: 20 entries, newest first.
+
+## keep get
+
+`keep get ITEM_ID [--offset <count>] [--limit <count>] [--section <heading>]
+[--library <location>] [--json]` calls `lib.get_item()`.
+Defaults: offset 0, limit 8000 characters.
+
+## keep index
+
+`keep index [--rebuild] [--library <location>] [--json]` calls `lib.sync_index()`.
+Rebuilds only the local cache, not the shared capture files.
+
+These Phase 1 commands print readable text by default and structured result models
+with `--json`. Each supports `-V` and `--version` in addition to the help split.
+
 ## keep list-intelligence-models
 
 ```bash

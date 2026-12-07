@@ -1,0 +1,280 @@
+"""Storage boundary and multi-machine cache safety."""
+
+from contextlib import contextmanager
+import json
+import ntpath
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from keyring.errors import NoKeyringError
+import pytest
+
+from keep import lib
+from keep.schemas import KeepError, WatchRecord
+from keep.storage import config, credentials
+from keep.storage.backend import LocalStorageBackend, SmbStorageBackend, open_backend
+from keep.storage.library import LibraryStore, canonicalize_url, slugify_item_id
+
+pytestmark = pytest.mark.usefixtures("hermetic")
+
+
+def test_config_resolution_and_atomic_config(hermetic: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert config.resolve_library() == str(hermetic)
+    assert config.resolve_library("explicit") == "explicit"
+    monkeypatch.delenv("KEEP_LIBRARY")
+    assert config.load_user_config() == {}
+    config.save_user_config({"default_library": "saved"})
+    assert config.resolve_library() == "saved"
+    config.save_user_config({})
+    monkeypatch.setattr(config, "user_data_dir", lambda app: "/data/keep")
+    assert config.resolve_library() == "/data/keep/library"
+    assert config.config_dir().name == "config"
+    assert config.cache_dir().name == "cache"
+    assert config.state_dir().name == "state"
+    assert not list(config.config_dir().glob("*.tmp.*"))
+
+
+def test_corrupt_config_fails_loudly() -> None:
+    config.save_user_config({})
+    (config.config_dir() / "config.json").write_text("[]")
+    with pytest.raises(KeepError, match="configuration"):
+        config.load_user_config()
+
+
+def test_init_is_idempotent_and_plain_files_only(hermetic: Path) -> None:
+    result = lib.init_library()
+    sentinel_bytes = (hermetic / ".keep-library.json").read_bytes()
+    repeated = lib.init_library()
+    assert result.created
+    assert not repeated.created
+    assert result.library_id == repeated.library_id
+    assert (hermetic / ".keep-library.json").read_bytes() == sentinel_bytes
+    assert sorted(path.name for path in hermetic.iterdir()) == [".keep-library.json", "items", "watches"]
+    assert not list(hermetic.rglob("*.sqlite"))
+    assert lib.storage_status().initialized
+
+
+async def test_dropped_mount_never_becomes_empty_library(hermetic: Path) -> None:
+    lib.init_library()
+    (hermetic / ".keep-library.json").unlink()
+    operations = [
+        lambda: lib.search_library(),
+        lambda: lib.list_items(),
+        lambda: lib.get_item("missing"),
+        lambda: lib.sync_index(),
+    ]
+    for operation in operations:
+        with pytest.raises(KeepError) as failure:
+            operation()
+        assert failure.value.code == "library-not-initialized"
+        assert "network/NAS" in str(failure.value)
+        assert "keep init" in str(failure.value)
+    with pytest.raises(KeepError) as failure:
+        await lib.save_source(capture="# Complete source")
+    assert failure.value.code == "library-not-initialized"
+    assert list((hermetic / "items").iterdir()) == []
+
+
+def test_atomic_replace_never_exposes_partial_content(hermetic: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = LocalStorageBackend(hermetic.as_uri())
+    backend.write_bytes_atomic("items/example.txt", b"before")
+    replace = Path.replace
+    observed = []
+
+    def inspect(path: Path, target: Path) -> Path:
+        assert ".tmp." in path.name
+        observed.append(target.read_bytes())
+        assert path.read_bytes() == b"after"
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", inspect)
+    backend.write_bytes_atomic("items/example.txt", b"after")
+    assert observed == [b"before"]
+    assert backend.read_bytes("items/example.txt") == b"after"
+    info = backend.stat("items/example.txt")
+    assert info is not None
+    assert info.size == 5
+    assert backend.stat("missing") is None
+    assert backend.is_dir("items")
+    assert backend.list_dir("items") == ["example.txt"]
+    assert not list(hermetic.rglob("*.tmp.*"))
+    backend.delete("items/example.txt")
+    assert not backend.exists("items/example.txt")
+
+
+def test_failed_atomic_write_preserves_original(hermetic: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = LocalStorageBackend(hermetic)
+    backend.write_bytes_atomic("example", b"before")
+
+    def fail(path: Path, target: Path) -> Path:
+        raise PermissionError("write refused")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(KeepError, match="Storage access"):
+        backend.write_bytes_atomic("example", b"after")
+    assert backend.read_bytes("example") == b"before"
+    assert not list(hermetic.glob("*.tmp.*"))
+
+
+@pytest.mark.parametrize("path", ["../escape", "/absolute", "assets/../../escape", "C:\\escape", "a\\b"])
+def test_backend_refuses_traversal(hermetic: Path, path: str) -> None:
+    with pytest.raises(KeepError, match="inside the library"):
+        LocalStorageBackend(hermetic).write_bytes_atomic(path, b"no")
+
+
+def test_backend_refuses_symlink_escape(hermetic: Path, tmp_path: Path) -> None:
+    hermetic.mkdir()
+    (hermetic / "escape").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(KeepError, match="symlink"):
+        LocalStorageBackend(hermetic).write_bytes_atomic("escape/file", b"no")
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (
+            "HTTPS://Example.TEST/post/?utm_source=x&fbclid=x&gclid=x&mc_cid=x&mc_eid=x&ref=foo",
+            "https://example.test/post",
+        ),
+        ("https://youtube.com/watch?v=id&list=playlist&utm_medium=x", "https://youtube.com/watch?list=playlist&v=id"),
+        ("https://medium.com/post?source=home", "https://medium.com/post"),
+        ("https://example.test/", "https://example.test/"),
+    ],
+)
+def test_canonical_urls_preserve_identity(url: str, expected: str) -> None:
+    assert canonicalize_url(url) == expected
+
+
+def test_slug_length_and_dates() -> None:
+    result = slugify_item_id("A / safe: title?! " * 20, "", "2026-12-06T00:00:00Z")
+    assert result.startswith("2026-12-06-a-safe-title")
+    assert len(result) <= 91
+    assert canonicalize_url("https://example.test/post?source=identity") == "https://example.test/post?source=identity"
+
+
+def test_watch_roundtrip() -> None:
+    lib.init_library()
+    store = LibraryStore(open_backend())
+    record = WatchRecord(
+        id="test-feed", name="Fixture feed", url="https://example.test/feed", kind="feed", created_at="2026-12-06"
+    )
+    store.write_watch(record)
+    assert store.read_watch(record.id) == record
+    assert store.list_watches() == [record]
+    store.delete_watch(record.id)
+    assert store.list_watches() == []
+
+
+def test_keyring_normalization_and_environment_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
+    vault: dict[tuple[str, str], str] = {}
+    monkeypatch.setattr(
+        credentials.keyring, "set_password", lambda service, target, value: vault.__setitem__((service, target), value)
+    )
+    monkeypatch.setattr(credentials.keyring, "get_password", lambda service, target: vault.get((service, target)))
+    monkeypatch.setattr(
+        credentials.keyring, "delete_password", lambda service, target: vault.pop((service, target), None)
+    )
+    credentials.store_smb_credentials(
+        "smb://account@HOST/Share/folder", "fixture-user", "fixture-password", "fixture-domain"
+    )
+    assert ("keep-smb", "smb://host/share") in vault
+    stored = credentials.load_smb_credentials("smb://host/share/another")
+    assert stored is not None
+    assert stored.username == "fixture-user"
+    assert stored.password == "fixture-password"
+    assert "fixture-password" not in repr(stored)
+    monkeypatch.setenv("KEEP_STORAGE_USERNAME", "headless")
+    monkeypatch.setenv("KEEP_STORAGE_PASSWORD", "headless-secret")
+    monkeypatch.setenv("KEEP_STORAGE_DOMAIN", "headless-domain")
+    fallback = credentials.load_smb_credentials("smb://host/share")
+    assert fallback is not None
+    assert fallback.source == "environment"
+    assert fallback.username == "headless"
+    credentials.clear_smb_credentials("smb://host/share")
+    assert vault == {}
+
+
+def test_headless_keyring_failure_has_safe_remedy(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*args: object) -> None:
+        raise NoKeyringError("private detail")
+
+    monkeypatch.setattr(credentials.keyring, "get_password", fail)
+    monkeypatch.setattr(credentials.keyring, "set_password", fail)
+    assert credentials.load_smb_credentials("smb://host/share") is None
+    with pytest.raises(KeepError) as failure:
+        credentials.store_smb_credentials("smb://host/share", "fixture", "fixture-secret")
+    assert "KEEP_STORAGE_PASSWORD" in str(failure.value)
+    assert "fixture-secret" not in str(failure.value)
+
+
+@pytest.mark.parametrize("uri", ["smb://host", "smb:///share", "smb://u:p@host/share"])
+def test_smb_invalid_urls(uri: str) -> None:
+    with pytest.raises(KeepError):
+        SmbStorageBackend(uri)
+
+
+def test_smb_auth_failure_never_exposes_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    import smbclient
+
+    monkeypatch.setenv("KEEP_STORAGE_USERNAME", "fixture")
+    monkeypatch.setenv("KEEP_STORAGE_PASSWORD", "fixture-secret")
+    monkeypatch.setattr(smbclient, "register_session", Mock(side_effect=OSError("fixture-secret")))
+    with pytest.raises(KeepError) as failure:
+        SmbStorageBackend("smb://host/share").exists("")
+    assert failure.value.code == "storage-auth-failed"
+    assert "keep storage auth" in str(failure.value)
+    assert "fixture-secret" not in str(failure.value)
+
+
+def test_smb_mocked_atomic_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import smbclient
+
+    monkeypatch.setenv("KEEP_STORAGE_USERNAME", "fixture")
+    monkeypatch.setenv("KEEP_STORAGE_PASSWORD", "fixture-secret")
+    monkeypatch.setenv("KEEP_STORAGE_DOMAIN", "domain")
+    session = Mock()
+    monkeypatch.setattr(smbclient, "register_session", session)
+
+    def path(raw: str) -> Path:
+        return tmp_path / "remote" / Path(*raw.strip("\\").split("\\"))
+
+    @contextmanager
+    def open_file(raw: str, mode: str):
+        with path(raw).open(mode) as stream:
+            yield stream
+
+    rename_calls = []
+
+    def replace(old: str, new: str) -> None:
+        rename_calls.append((old, new))
+        path(old).replace(path(new))
+
+    monkeypatch.setattr(smbclient, "open_file", open_file)
+    monkeypatch.setattr(smbclient, "makedirs", lambda raw, exist_ok: path(raw).mkdir(parents=True, exist_ok=exist_ok))
+    monkeypatch.setattr(smbclient, "replace", replace)
+    monkeypatch.setattr(smbclient, "listdir", lambda raw: [entry.name for entry in path(raw).iterdir()])
+    monkeypatch.setattr(smbclient, "stat", lambda raw: path(raw).stat())
+    monkeypatch.setattr(smbclient, "remove", lambda raw: path(raw).unlink())
+    monkeypatch.setattr(
+        smbclient, "path", SimpleNamespace(exists=lambda raw: path(raw).exists(), isdir=lambda raw: path(raw).is_dir())
+    )
+    backend = SmbStorageBackend("smb://account@HOST/Share/subpath")
+    assert backend.root == ntpath.join("\\\\host", "Share", "subpath")
+    assert backend.resolve_local_path("item") is None
+    backend.mkdir("")
+    backend.write_bytes_atomic("a/file", b"first")
+    backend.write_bytes_atomic("a/file", b"second")
+    assert backend.read_bytes("a/file") == b"second"
+    assert backend.list_dir("a") == ["file"]
+    info = backend.stat("a/file")
+    assert info is not None
+    assert info.size == 6
+    assert backend.stat("missing") is None
+    assert all(".tmp." in old and new.endswith("\\file") for old, new in rename_calls)
+    session.assert_called_with("host", username="domain\\fixture", password="fixture-secret", port=445)
+    backend.delete("a/file")
+    assert not backend.exists("a/file")
+    result = LibraryStore(backend).init_library()
+    assert result.backend == "smb"
+    assert json.loads(backend.read_bytes(".keep-library.json"))["library_id"] == result.library_id

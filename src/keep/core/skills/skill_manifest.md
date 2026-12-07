@@ -7,6 +7,8 @@ keep manifest
 
 From Python: `load_manifest()` in `keep.lib`.
 
+`-V` / `--version` prints the version.
+
 ## Result
 
 JSON with `smart_tool_format`, `name`, `version`, `description`, `use_cases`, `platforms`,

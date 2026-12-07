@@ -5,6 +5,80 @@ All other surfaces, including the CLI, are thin wrappers over the library and ad
 
 A failure the library can name raises `KeepError` from `keep.schemas`, with a stable `code` to branch on, a `message`, and a `remedy`.
 
+## Phase 1 deterministic capabilities
+
+All functions below are in `keep.lib`. `library` accepts a local path, `file://` URI,
+or authenticated `smb://host/share/subpath`. Omission resolves KEEP_LIBRARY,
+saved user config `default_library`, then the platform user data directory.
+Initialize only genuinely new storage. Every item/index operation requires the
+library marker and fails loudly on a missing or potentially disconnected mount.
+
+### init
+
+`init_library(library=None, create_parents=True) -> InitResult` creates
+`.keep-library.json`, `items/`, and `watches/`. Repeated calls return the same identity.
+
+### storage
+
+`storage_status(library=None) -> StorageStatus` inspects reachability and identity.
+`storage_auth(library=None, username=None, password=None, domain=None) -> StorageStatus`
+saves SMB credentials in the native keyring and tests access. Missing arguments
+resolve from KEEP_STORAGE_USERNAME, KEEP_STORAGE_PASSWORD and KEEP_STORAGE_DOMAIN.
+Environment credentials override the keyring. `storage_clear(library=None) -> StorageStatus`
+removes keyring credentials without changing environment variables or probing reachability.
+No credentials are written to library files.
+
+### doctor
+
+`await run_doctor(library=None) -> DoctorReport` checks required library health
+and optional media, browser and provider prerequisites without making model calls.
+Individual checks distinguish configuration, reachability and unverified pairing.
+
+### save
+
+`await save_source(target=None, library=None, refresh=False, from_file=None,
+source=None, title=None, author=None, capture=None, format=None, enrich=False) -> SaveResult`
+saves a direct web URL or HTML/MHTML/PDF/Markdown/text capture. `capture` accepts raw
+bytes or text; `format` selects its format (default Markdown). Paths use `target`
+or `from_file`. `source` pairs a capture with a canonical URL; title/author override
+extraction. Images are local relative assets with provenance and explicit failures.
+PDFs need extractable text; scanned PDFs require caller-supplied OCR.
+
+Duplicate URLs return `already_saved` without fetching or overwriting. Refresh returns
+`unchanged`, or archives prior Markdown/provenance before `refreshed`, carrying forward
+summary, tags, related links and saved media/moments. `enrich=True` completes the save
+with `enriched=False` and an explicit skip reason in Phase 1. Native YouTube, browser
+acquisition and model-backed enrichment are later phases, not silently substituted.
+
+### search
+
+`search_library(query=None, library=None, url=None, tag=None, author=None, site=None,
+source_type=None, since=None, until=None, has_images=None, sort="relevance", limit=20)
+-> SearchResult` incrementally syncs local FTS5/BM25 before searching. Query uses FTS5
+syntax. URL checks normalize tracking parameters. Tags match exactly (case-insensitive);
+author matches case-insensitive text; site/type match exactly. Dates are inclusive
+YYYY-MM-DD ranges on published date, falling back to collection date.
+Sort is `relevance`, `chronological` (newest first), or `alpha`. Total is before limit.
+
+### list
+
+`list_items(library=None, limit=20, sort="chronological") -> ItemListResult` returns
+bounded metadata entries and the total item count.
+
+### get
+
+`get_item(item_id, library=None, offset=0, limit=8000, section=None) -> ItemSliceResult`
+returns frontmatter, assets, chapters and a bounded character slice. A section includes
+the named heading and its descendants; offset is relative to that selection.
+
+### index
+
+`sync_index(library=None, rebuild=False) -> IndexResult` incrementally syncs or fully
+reindexes durable files. Indexes and sorted tag vocabulary are per-machine files under
+`platformdirs.user_cache_dir("keep")/<library_id>/`, never in shared storage.
+KEEP_CONFIG_DIR, KEEP_CACHE_DIR and KEEP_STATE_DIR override the per-user directories.
+Deleting the cache is safe; rebuilding requires no source acquisition.
+
 ## Intelligence
 
 Model-backed capabilities run through the `Intelligence` protocol in `keep.intelligence.interface`:

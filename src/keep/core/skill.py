@@ -13,6 +13,24 @@ DISTRIBUTION = "keep"
 # Every capability added to the library gets a row here, naming the capability's own skill:
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
+    Capability("init", "Initialize a portable library.", False, "capabilities/init/skills/skill_init.md"),
+    Capability(
+        "storage",
+        "Inspect storage or manage SMB authentication.",
+        False,
+        "capabilities/storage/skills/skill_storage.md",
+    ),
+    Capability(
+        "doctor",
+        "Check library health and optional prerequisites.",
+        False,
+        "capabilities/doctor/skills/skill_doctor.md",
+    ),
+    Capability("save", "Save a URL or caller-supplied capture.", False, "capabilities/save/skills/skill_save.md"),
+    Capability("search", "Search saved content and metadata.", False, "capabilities/search/skills/skill_search.md"),
+    Capability("list", "List saved items.", False, "capabilities/items/skills/skill_list.md"),
+    Capability("get", "Read a bounded item slice.", False, "capabilities/items/skills/skill_get.md"),
+    Capability("index", "Sync or rebuild the per-machine index.", False, "capabilities/index/skills/skill_index.md"),
     Capability(
         "manifest", "Print the tool's manifest as JSON.", model_backed=False, skill="core/skills/skill_manifest.md"
     ),
